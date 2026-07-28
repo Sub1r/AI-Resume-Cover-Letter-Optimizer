@@ -36,6 +36,13 @@ CATEGORY_LABELS = {
     "platform",
     "operating systems",
     "operating system",
+    "programming languages",
+    "machine learning",
+    "natural language processing",
+    "natural language processing nlp",
+    "artificial intelligence",
+    "ai",
+    "llm tools",
 }
 
 CONNECTOR_WORDS = {
