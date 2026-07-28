@@ -16,6 +16,18 @@ from ats.normalization import (
     apply_synonyms,
     collapse_whitespace,
 )
+from ats.resume_parser import parse_resume
+from ats.parser_constants import (
+    RESUME_SECTION_HEADERS,
+    CATEGORY_LABELS,
+)
+from ats.parser_helpers import (
+    detect_section_header,
+    extract_items_from_line,
+    extract_skill_categories,
+    tokenize_line,
+    clean_item,
+)
 
 # ============================================================
 # CONFIGURATION
@@ -70,63 +82,6 @@ SECTION_HEADERS = {
     "job responsibilities": "responsibilities",
 
 }
-
-RESUME_SECTION_HEADERS = {
-
-    "skills": "skills",
-    "technical skills": "skills",
-    "technologies": "skills",
-    "tech stack": "skills",
-
-    "projects": "projects",
-
-    "experience": "experience",
-    "professional experience": "experience",
-    "work experience": "experience",
-
-    "education": "education",
-
-    "certifications": "certifications",
-
-}
-
-CONNECTOR_WORDS = {
-    "experience",
-    "knowledge",
-    "proficiency",
-    "familiarity",
-    "required",
-    "preferred",
-    "working",
-    "hands-on",
-    "ability",
-    "understanding",
-    "plus",
-    "with",
-    "using",
-}
-
-CATEGORY_LABELS = {
-    "languages",
-    "language",
-    "frameworks",
-    "framework",
-    "libraries",
-    "library",
-    "tools",
-    "tool",
-    "developer tools",
-    "cloud",
-    "database",
-    "databases",
-    "technologies",
-    "technology",
-    "platforms",
-    "platform",
-    "operating systems",
-    "operating system",
-}
-
 
 # ============================================================
 # TEXT NORMALIZATION
@@ -193,88 +148,6 @@ def _old_collapse_whitespace(text: str) -> str:
 # EXTRACTION
 # ============================================================
 
-def normalize_delimiters(text: str) -> str:
-    """
-    Convert all common separators into commas.
-    """
-
-    separators = [
-    ";",
-    "|",
-    "/",
-    "•",
-    "·",
-]
-
-    for sep in separators:
-        text = text.replace(sep, ",")
-
-    text = re.sub(r"\band\b", ",", text)
-    text = re.sub(r"\bor\b", ",", text)
-
-    return text
-
-def clean_item(item: str) -> str:
-
-    item = item.strip()
-
-    # Remove common bullet characters
-    item = re.sub(r"^[•\-\*]+\s*", "", item)
-
-    item = normalize_text(item)
-
-    words = []
-
-    for word in item.split():
-
-        if word in CONNECTOR_WORDS:
-            continue
-
-        words.append(word)
-
-    cleaned = " ".join(words)
-
-    if cleaned in CATEGORY_LABELS:
-        return ""
-
-    return cleaned
-
-def tokenize_line(line: str) -> list[str]:
-    """
-    Split a line into raw tokens using the supported delimiters.
-
-    This function does NOT clean or normalize the tokens.
-    It only separates them.
-    """
-
-    normalized = normalize_delimiters(line)
-
-    return [
-        token.strip()
-        for token in normalized.split(",")
-        if token.strip()
-    ]
-
-def extract_items_from_line(line: str) -> set[str]:
-    """
-    Extract individual skills from one JD line.
-    """
-
-    parts = tokenize_line(line)
-
-    results = set()
-
-    for part in parts:
-
-        cleaned = clean_item(part)
-
-        if len(cleaned) < 2:
-            continue
-
-        results.add(cleaned)
-
-    return results
-
 def detect_section_header(
     line: str,
     section_headers: dict[str, str],
@@ -324,7 +197,7 @@ def extract_skill_categories(line: str) -> dict[str, set[str]]:
 
     return results
 
-def parse_resume(resume_text: str) -> Resume:
+def legacy_parse_resume(resume_text: str) -> Resume:
     """
     Parse a resume into structured sections.
 
@@ -563,7 +436,17 @@ def analyze_resume(resume_text: str, job_description: str):
     Main ATS analysis pipeline.
     """
 
+    legacy_resume = legacy_parse_resume(resume_text)
     resume = parse_resume(resume_text)
+
+    print("\n========== PARSER COMPARISON ==========")
+    print("Legacy parser output:")
+    print(legacy_resume)
+
+    print("\nNew parser output:")
+    print(resume)
+
+    print("=======================================\n")
 
     job = parse_job_description(job_description)
 
