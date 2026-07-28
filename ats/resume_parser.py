@@ -1,5 +1,3 @@
-print("Using new resume parser")
-
 import re
 
 from ats.models import Resume
@@ -45,7 +43,7 @@ def parse_resume(resume_text: str) -> Resume:
     line,
     RESUME_SECTION_HEADERS,
 )
-
+        
         if current_section_name:
             current_section = current_section_name
 
@@ -71,7 +69,7 @@ def parse_resume(resume_text: str) -> Resume:
 
             # Support the existing "Category: skill1, skill2" format
             categorized = extract_skill_categories(line)
-
+            
             for category, skills in categorized.items():
                 resume.skill_categories.setdefault(category, set()).update(skills)
 
@@ -84,5 +82,5 @@ def parse_resume(resume_text: str) -> Resume:
 
                 resume.sections.setdefault(current_section or "raw", "")
                 resume.sections[current_section or "raw"] += line + "\n"
-
+                
     return resume

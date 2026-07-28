@@ -221,7 +221,7 @@ def legacy_parse_resume(resume_text: str) -> Resume:
     line,
     RESUME_SECTION_HEADERS,
 )
-
+        
         if current_section_name:
             current_section = current_section_name
 
@@ -285,9 +285,9 @@ def parse_job_description(job_description: str) -> JobDescription:
             continue
 
         current_section_name = detect_section_header(
-    line,
-    SECTION_HEADERS,
-)
+            line,
+            SECTION_HEADERS,
+        )
 
         if current_section_name:
             current_section = current_section_name
@@ -436,17 +436,7 @@ def analyze_resume(resume_text: str, job_description: str):
     Main ATS analysis pipeline.
     """
 
-    legacy_resume = legacy_parse_resume(resume_text)
     resume = parse_resume(resume_text)
-
-    print("\n========== PARSER COMPARISON ==========")
-    print("Legacy parser output:")
-    print(legacy_resume)
-
-    print("\nNew parser output:")
-    print(resume)
-
-    print("=======================================\n")
 
     job = parse_job_description(job_description)
 
