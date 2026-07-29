@@ -127,3 +127,30 @@ def score_experience(
         return 10
 
     return 5
+
+def calculate_experience_years(
+    experiences: list[Experience],
+) -> int:
+    """
+    Calculate total years of experience
+    from structured experience entries.
+    """
+
+    total_years = 0
+
+    for experience in experiences:
+
+        try:
+            start = int(experience.start_date)
+
+            if experience.end_date.lower() == "present":
+                end = 2026
+            else:
+                end = int(experience.end_date)
+
+            total_years += max(end - start, 0)
+
+        except ValueError:
+            continue
+
+    return total_years
