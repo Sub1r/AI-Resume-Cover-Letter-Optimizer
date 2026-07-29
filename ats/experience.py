@@ -49,6 +49,34 @@ def extract_candidate_years(resume_text: str) -> int | None:
 
     return None
 
+def parse_date_range(line: str) -> tuple[str, str] | None:
+    """
+    Extract start and end dates from experience lines.
+
+    Supports:
+    2022 - 2025
+    Jan 2022 - Present
+    2021-2024
+    """
+
+    pattern = re.compile(
+        r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?"
+        r"(20\d{2})"
+        r"\s*[-–]\s*"
+        r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?"
+        r"(20\d{2}|present)",
+        re.IGNORECASE,
+    )
+
+    match = pattern.search(line)
+
+    if not match:
+        return None
+
+    start_year = match.group(2)
+    end_year = match.group(4)
+
+    return start_year, end_year
 
 def extract_experiences(resume_text: str) -> list[Experience]:
     """
@@ -82,16 +110,18 @@ def extract_experiences(resume_text: str) -> list[Experience]:
 
     for index, line in enumerate(lines):
 
-        match = year_pattern.search(line)
+        date_range = parse_date_range(line)
 
-        if match and index >= 2:
+        if date_range and index >= 2:
+
+            start_date, end_date = date_range
 
             experiences.append(
                 Experience(
                     company=lines[index - 2],
                     role=lines[index - 1],
-                    start_date=match.group(1),
-                    end_date=match.group(2),
+                    start_date=start_date,
+                    end_date=end_date,
                 )
             )
 
