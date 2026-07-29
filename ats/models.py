@@ -33,7 +33,16 @@ class JobDescription:
     responsibilities: set[str] = field(default_factory=set)
 
 @dataclass
+class Experience:
+    company: str = ""
+    role: str = ""
+    start_date: str = ""
+    end_date: str = ""
+
+@dataclass
 class Resume:
     skills: set[str] = field(default_factory=set)
     skill_categories: dict[str, set[str]] = field(default_factory=dict)
     sections: dict[str, str] = field(default_factory=dict)
+
+    experiences: list[Experience] = field(default_factory=list)
