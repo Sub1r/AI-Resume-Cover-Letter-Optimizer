@@ -494,6 +494,10 @@ def analyze_resume(resume_text: str, job_description: str):
 
     result.category_matches = category_matches
 
+    result.experience_years = candidate_years
+
+    result.required_experience_years = required_years
+
     return result
 
 def calculate_match_score(resume_text: str, job_description: str):
