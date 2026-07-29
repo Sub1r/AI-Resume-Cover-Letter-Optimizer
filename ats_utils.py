@@ -1,7 +1,11 @@
 import re
+
 from ats.constants import SYNONYM_MAP
+
 from dataclasses import dataclass, field
+
 from typing import Set
+
 from ats.models import (
     ATSResult,
     CategoryMatch,
@@ -9,6 +13,7 @@ from ats.models import (
     Resume,
     SkillMatch,
 )
+
 from ats.normalization import (
     normalize_text,
     normalize_unicode,
@@ -16,11 +21,20 @@ from ats.normalization import (
     apply_synonyms,
     collapse_whitespace,
 )
+
 from ats.resume_parser import parse_resume
+
+from ats.experience import (
+    extract_required_years,
+    calculate_experience_years,
+    score_experience,
+)
+
 from ats.parser_constants import (
     RESUME_SECTION_HEADERS,
     CATEGORY_LABELS,
 )
+
 from ats.parser_helpers import (
     detect_section_header,
     extract_items_from_line,
@@ -450,8 +464,22 @@ def analyze_resume(resume_text: str, job_description: str):
         job.required_skill_categories,
     )
 
+    candidate_years = calculate_experience_years(
+        resume.experiences
+    )
+
+    required_years = extract_required_years(
+        job_description
+    )
+
+    experience_score = score_experience(
+        candidate_years,
+        required_years,
+    )
+
     section_scores = {
-        "skills": score_skills(skill_match)
+        "skills": score_skills(skill_match),
+        "experience": experience_score,
     }
 
     result = ATSResult()
