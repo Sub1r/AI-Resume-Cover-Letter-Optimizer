@@ -24,6 +24,10 @@ from ats.normalization import (
 
 from ats.resume_parser import parse_resume
 
+from ats.projects import extract_projects
+
+from ats.project_scoring import score_projects
+
 from ats.experience import (
     extract_required_years,
     calculate_experience_years,
@@ -454,6 +458,8 @@ def analyze_resume(resume_text: str, job_description: str):
 
     job = parse_job_description(job_description)
 
+    projects = extract_projects(resume_text)
+
     skill_match = match_skills(
         resume.skills,
         job.required_skills,
@@ -479,7 +485,13 @@ def analyze_resume(resume_text: str, job_description: str):
 
     section_scores = {
         "skills": score_skills(skill_match),
+
         "experience": experience_score,
+
+        "projects": score_projects(
+            projects,
+            job.required_skills,
+        ),
     }
 
     result = ATSResult()
