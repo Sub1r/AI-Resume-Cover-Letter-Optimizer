@@ -129,11 +129,22 @@ This application compares the **skills, technologies, and keywords** in your res
 
 A higher score generally means your resume contains more of the terms that appear in the job posting.
 
-### Important
+### Current Version
 
-This is an **estimated keyword match score**, not an official ATS score.
+The ATS score shown in this application is based on the evaluation features currently implemented.
 
-Different companies use different ATS software, and many also evaluate factors such as formatting, work experience, education, achievements, and overall resume quality.
+At present, the score primarily reflects **technical skills and keyword matching** against the job description.
+
+Future updates will expand the ATS score to include additional factors such as:
+
+- Professional experience
+- Projects
+- Education
+- Certifications
+- Soft skills
+- Resume formatting
+
+As these modules are implemented, the ATS score will become a more comprehensive representation of resume quality.
 """)
 
     with keyword_col:
