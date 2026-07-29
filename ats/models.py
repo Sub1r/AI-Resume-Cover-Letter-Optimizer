@@ -45,6 +45,12 @@ class Experience:
     end_date: str = ""
 
 @dataclass
+class Education:
+    degree: str = ""
+    institution: str = ""
+    field: str = ""
+
+@dataclass
 class Project:
     name: str = ""
     description: str = ""
@@ -58,4 +64,4 @@ class Resume:
 
     experiences: list[Experience] = field(default_factory=list)
 
-    projects: list[Project] = field(default_factory=list)
+    education: list[Education] = field(default_factory=list)
