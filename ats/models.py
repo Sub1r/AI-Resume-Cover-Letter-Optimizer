@@ -45,9 +45,17 @@ class Experience:
     end_date: str = ""
 
 @dataclass
+class Project:
+    name: str = ""
+    description: str = ""
+    technologies: set[str] = field(default_factory=set)
+
+@dataclass
 class Resume:
     skills: set[str] = field(default_factory=set)
     skill_categories: dict[str, set[str]] = field(default_factory=dict)
     sections: dict[str, str] = field(default_factory=dict)
 
     experiences: list[Experience] = field(default_factory=list)
+
+    projects: list[Project] = field(default_factory=list)
