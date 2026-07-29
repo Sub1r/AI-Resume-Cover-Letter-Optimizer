@@ -1,5 +1,7 @@
 from ats.models import Project
 
+from ats.normalization import normalize_text
+
 def match_project_technologies(
     projects: list[Project],
     required_skills: set[str],
@@ -21,6 +23,29 @@ def match_project_technologies(
 
     return matched
 
+def match_project_descriptions(
+    projects: list[Project],
+    required_skills: set[str],
+) -> set[str]:
+    """
+    Find required skills mentioned in project descriptions.
+    """
+
+    matched = set()
+
+    for project in projects:
+
+        description = normalize_text(
+            project.description
+        )
+
+        for skill in required_skills:
+
+            if skill in description:
+                matched.add(skill)
+
+    return matched
+
 def score_projects(
     projects: list[Project],
     required_skills: set[str],
@@ -35,9 +60,20 @@ def score_projects(
         return 0
 
 
-    matched = match_project_technologies(
+    technology_matches = match_project_technologies(
         projects,
         required_skills,
+    )
+
+    description_matches = match_project_descriptions(
+        projects,
+        required_skills,
+    )
+
+    matched = (
+        technology_matches
+        |
+        description_matches
     )
 
 
