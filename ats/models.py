@@ -51,6 +51,11 @@ class Education:
     field: str = ""
 
 @dataclass
+class Certification:
+    name: str = ""
+    issuer: str = ""
+
+@dataclass
 class Project:
     name: str = ""
     description: str = ""
@@ -65,3 +70,5 @@ class Resume:
     experiences: list[Experience] = field(default_factory=list)
 
     education: list[Education] = field(default_factory=list)
+
+    certifications: list[Certification] = field(default_factory=list)

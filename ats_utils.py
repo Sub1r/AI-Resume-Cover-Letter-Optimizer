@@ -32,6 +32,10 @@ from ats.education import extract_education
 
 from ats.education_scoring import score_education
 
+from ats.certifications import extract_certifications
+
+from ats.certification_scoring import score_certifications
+
 from ats.experience import (
     extract_required_years,
     calculate_experience_years,
@@ -466,6 +470,8 @@ def analyze_resume(resume_text: str, job_description: str):
 
     education = extract_education(resume_text)
 
+    certifications = extract_certifications(resume_text)
+
     skill_match = match_skills(
         resume.skills,
         job.required_skills,
@@ -501,6 +507,11 @@ def analyze_resume(resume_text: str, job_description: str):
 
         "education": score_education(
             education,
+            job.required_skills,
+        ),
+
+        "certifications": score_certifications(
+            certifications,
             job.required_skills,
         ),
     }
