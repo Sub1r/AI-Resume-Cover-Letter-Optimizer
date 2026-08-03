@@ -36,6 +36,13 @@ from ats.certifications import extract_certifications
 
 from ats.certification_scoring import score_certifications
 
+from ats.soft_skills import extract_soft_skills
+
+from ats.soft_skill_scoring import (
+    match_soft_skills,
+    score_soft_skills,
+)
+
 from ats.experience import (
     extract_required_years,
     calculate_experience_years,
@@ -472,9 +479,18 @@ def analyze_resume(resume_text: str, job_description: str):
 
     certifications = extract_certifications(resume_text)
 
+    resume_soft_skills = extract_soft_skills(resume_text)
+
+    required_soft_skills = extract_soft_skills(job_description)
+
     skill_match = match_skills(
         resume.skills,
         job.required_skills,
+    )
+
+    soft_skill_match = match_soft_skills(
+    resume_soft_skills,
+    required_soft_skills,
     )
 
     category_matches = match_skill_categories(
@@ -493,6 +509,10 @@ def analyze_resume(resume_text: str, job_description: str):
     experience_score = score_experience(
         candidate_years,
         required_years,
+    )
+
+    soft_skill_score = score_soft_skills(
+    soft_skill_match
     )
 
     section_scores = {
@@ -514,6 +534,8 @@ def analyze_resume(resume_text: str, job_description: str):
             certifications,
             job.required_skills,
         ),
+
+        "soft_skills": soft_skill_score,
     }
 
     result = ATSResult()
