@@ -100,3 +100,30 @@ def test_calculate_match_score_wrapper():
     assert isinstance(score, int)
     assert "python" in matched
     assert "communication" in matched
+
+def test_analyze_resume_includes_formatting_score():
+    resume = """
+    John Doe
+    john@example.com
+    9876543210
+
+    Skills
+    Python
+
+    Experience
+    Developer
+
+    Education
+    B.Tech
+    """
+
+    job = """
+    Requirements
+    Python
+    """
+
+    result = analyze_resume(resume, job)
+
+    assert "formatting" in result.section_scores
+
+    assert 0 <= result.section_scores["formatting"] <= 5

@@ -62,6 +62,10 @@ from ats.parser_helpers import (
     clean_item,
 )
 
+from ats.formatting import extract_formatting_metrics
+
+from ats.formatting_scoring import score_formatting
+
 # ============================================================
 # CONFIGURATION
 # ============================================================
@@ -479,6 +483,10 @@ def analyze_resume(resume_text: str, job_description: str):
 
     certifications = extract_certifications(resume_text)
 
+    formatting_metrics = extract_formatting_metrics(
+    resume_text
+    )
+
     resume_soft_skills = extract_soft_skills(resume_text)
 
     required_soft_skills = extract_soft_skills(job_description)
@@ -515,6 +523,10 @@ def analyze_resume(resume_text: str, job_description: str):
     soft_skill_match
     )
 
+    formatting_score = score_formatting(
+    formatting_metrics
+    )
+
     section_scores = {
         "skills": score_skills(skill_match),
 
@@ -536,6 +548,8 @@ def analyze_resume(resume_text: str, job_description: str):
         ),
 
         "soft_skills": soft_skill_score,
+
+        "formatting": formatting_score,
     }
 
     result = ATSResult()
