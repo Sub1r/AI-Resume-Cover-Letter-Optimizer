@@ -72,3 +72,17 @@ class Resume:
     education: list[Education] = field(default_factory=list)
 
     certifications: list[Certification] = field(default_factory=list)
+
+@dataclass
+class FormattingMetrics:
+    """
+    Basic formatting metrics extracted from a resume.
+    """
+
+    has_contact_info: bool
+
+    section_headers_found: int
+
+    total_lines: int
+
+    empty_lines: int
