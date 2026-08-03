@@ -60,11 +60,14 @@ from ats.parser_helpers import (
     extract_skill_categories,
     tokenize_line,
     clean_item,
+    is_experience_requirement,
 )
 
 from ats.formatting import extract_formatting_metrics
 
 from ats.formatting_scoring import score_formatting
+
+from ats.skill_categorizer import categorize_skills
 
 # ============================================================
 # CONFIGURATION
@@ -347,13 +350,22 @@ def parse_job_description(job_description: str) -> JobDescription:
         if not items:
             continue
 
+        if is_experience_requirement(line):
+            continue
+
         if current_section == "required":
 
             # Maintain backward compatibility
             jd.required_skills.update(items)
 
-            # Support inline categories (e.g. "Languages: Python, Java")
+            # Try explicit categories first
             categorized = extract_skill_categories(line)
+
+            # NEW:
+            # If the line doesn't contain an explicit category,
+            # infer categories from the individual skills.
+            if not categorized:
+                categorized = categorize_skills(items)
 
             for category, skills in categorized.items():
                 jd.required_skill_categories.setdefault(
@@ -361,7 +373,7 @@ def parse_job_description(job_description: str) -> JobDescription:
                     set()
                 ).update(skills)
 
-            # Support multi-line categories
+            # Existing support for multi-line category layouts
             if current_skill_category and items:
                 jd.required_skill_categories.setdefault(
                     current_skill_category,

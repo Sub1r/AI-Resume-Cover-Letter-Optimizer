@@ -17,6 +17,8 @@ from ats.parser_helpers import (
     extract_skill_categories,
 )
 
+from ats.skill_categorizer import categorize_skills
+
 # ============================================================
 # EXTRACTION
 # ============================================================
@@ -71,18 +73,36 @@ def parse_resume(resume_text: str) -> Resume:
             # Always maintain the flat skill set
             resume.skills.update(items)
 
-            # Support the existing "Category: skill1, skill2" format
+            # Try explicit categories first
             categorized = extract_skill_categories(line)
-            
-            for category, skills in categorized.items():
-                resume.skill_categories.setdefault(category, set()).update(skills)
 
-            # Support multi-line category layouts
-            if current_skill_category and items:
+            # If the resume doesn't provide canonical categories,
+            # infer them from the skills themselves.
+            if not categorized:
+                categorized = categorize_skills(items)
+
+            for category, skills in categorized.items():
                 resume.skill_categories.setdefault(
-                    current_skill_category,
-                    set()
-                ).update(items)
+                    category,
+                    set(),
+                ).update(skills)
+
+            # If the resume uses multi-line layouts like:
+            #
+            # Backend
+            # FastAPI
+            # Flask
+            #
+            # infer the categories from the individual skills.
+            if current_skill_category and items:
+
+                categorized = categorize_skills(items)
+
+                for category, skills in categorized.items():
+                    resume.skill_categories.setdefault(
+                        category,
+                        set(),
+                    ).update(skills)
 
                 resume.sections.setdefault(current_section or "raw", "")
                 resume.sections[current_section or "raw"] += line + "\n"

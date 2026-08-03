@@ -28,6 +28,33 @@ SKILL_TO_CATEGORY = {
     "ollama": "ai",
     "llama 3.2": "ai",
     "prompt engineering": "ai",
+
+    # Frameworks
+    "fastapi": "frameworks",
+    "django": "frameworks",
+    "flask": "frameworks",
+
+    # Database
+    "postgresql": "database",
+    "mysql": "database",
+
+    # Cloud
+    "aws": "cloud",
+    "azure": "cloud",
+    "gcp": "cloud",
+
+    # DevOps
+    "docker": "devops",
+    "kubernetes": "devops",
+    "ci/cd": "devops",
+
+    # Tools
+    "linux": "tools",
+    "git": "tools",
+
+    # Web
+    "javascript": "programming languages",
+    "typescript": "programming languages",
 }
 
 

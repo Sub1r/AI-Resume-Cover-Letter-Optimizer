@@ -142,3 +142,17 @@ def extract_skill_categories(line: str) -> dict[str, set[str]]:
         results[category] = skills
 
     return results
+
+
+EXPERIENCE_PATTERN = re.compile(
+    r"\b\d+\+?\s*(?:years?|yrs?)\b",
+    re.IGNORECASE,
+)
+
+
+def is_experience_requirement(text: str) -> bool:
+    """
+    Return True if a line describes an experience requirement
+    rather than a technical skill.
+    """
+    return bool(EXPERIENCE_PATTERN.search(text))
