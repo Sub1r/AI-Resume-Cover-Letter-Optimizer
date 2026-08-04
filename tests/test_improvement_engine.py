@@ -3,6 +3,7 @@ from ats.improvement.improvement_engine import (
 )
 from ats.models import (
     ATSResult,
+    Certification,
     Education,
     Project,
     Resume,
@@ -22,6 +23,12 @@ def make_complete_resume() -> Resume:
             Education(
                 degree="B.Sc Computer Science",
                 institution="XYZ University",
+            )
+        ],
+        certifications=[
+            Certification(
+                name="AWS Certified Cloud Practitioner",
+                issuer="Amazon",
             )
         ],
     )

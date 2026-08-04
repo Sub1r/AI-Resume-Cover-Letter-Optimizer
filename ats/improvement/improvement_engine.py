@@ -8,7 +8,9 @@ from .improvement_models import (
 )
 from .project_improvements import generate_project_improvements
 from .skill_improvements import generate_skill_improvements
-
+from .certification_improvements import (
+    generate_certification_improvements,
+)
 
 def generate_improvement_report(
     result: ATSResult,
@@ -31,6 +33,10 @@ def generate_improvement_report(
 
     improvements.extend(
         generate_experience_improvements(result)
+    )
+
+    improvements.extend(
+        generate_certification_improvements(resume)
     )
 
     return ImprovementReport(
