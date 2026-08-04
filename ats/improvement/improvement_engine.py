@@ -1,42 +1,51 @@
-from ats.models import ATSResult, Resume, SkillMatch
+from .improvement_context import ImprovementContext
+from .improvement_models import ImprovementReport
 
-from .education_improvements import generate_education_improvements
-from .experience_improvements import generate_experience_improvements
-from .improvement_models import (
-    Improvement,
-    ImprovementReport,
-)
-from .project_improvements import generate_project_improvements
 from .skill_improvements import generate_skill_improvements
-from .certification_improvements import (
-    generate_certification_improvements,
-)
+from .project_improvements import generate_project_improvements
+from .experience_improvements import generate_experience_improvements
+from .education_improvements import generate_education_improvements
+from .certification_improvements import generate_certification_improvements
+
 
 def generate_improvement_report(
-    result: ATSResult,
-    resume: Resume,
-    skill_match: SkillMatch,
+    context: ImprovementContext,
 ) -> ImprovementReport:
-    improvements: list[Improvement] = []
+    """
+    Generate a consolidated resume improvement report from
+    all available improvement modules.
+    """
+
+    improvements = []
 
     improvements.extend(
-        generate_skill_improvements(skill_match)
+        generate_skill_improvements(
+            context.skill_match,
+        )
     )
 
     improvements.extend(
-        generate_project_improvements(resume)
+        generate_project_improvements(
+            context.resume,
+        )
     )
 
     improvements.extend(
-        generate_education_improvements(resume)
+        generate_experience_improvements(
+            context.ats_result,
+        )
     )
 
     improvements.extend(
-        generate_experience_improvements(result)
+        generate_education_improvements(
+            context.resume,
+        )
     )
 
     improvements.extend(
-        generate_certification_improvements(resume)
+        generate_certification_improvements(
+            context.resume,
+        )
     )
 
     return ImprovementReport(

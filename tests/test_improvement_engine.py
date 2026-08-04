@@ -1,6 +1,11 @@
 from ats.improvement.improvement_engine import (
     generate_improvement_report,
 )
+
+from ats.improvement.improvement_context import (
+    ImprovementContext,
+)
+
 from ats.models import (
     ATSResult,
     Certification,
@@ -43,10 +48,14 @@ def test_empty_skill_match_returns_empty_report():
         missing=set(),
     )
 
+    context = ImprovementContext(
+    resume=resume,
+    ats_result=result,
+    skill_match=skill_match,
+    )
+
     report = generate_improvement_report(
-        result,
-        resume,
-        skill_match,
+        context,
     )
 
     assert report.improvements == []
@@ -61,10 +70,14 @@ def test_missing_skills_are_added_to_report():
         missing={"docker"},
     )
 
+    context = ImprovementContext(
+    resume=resume,
+    ats_result=result,
+    skill_match=skill_match,
+    )
+
     report = generate_improvement_report(
-        result,
-        resume,
-        skill_match,
+        context,
     )
 
     assert len(report.improvements) == 1
