@@ -4,6 +4,8 @@ from ats.models import Resume
 
 from ats.experience import extract_experiences
 
+from ats.projects import extract_projects
+
 from ats.normalization import normalize_text
 
 from ats.parser_constants import (
@@ -34,6 +36,8 @@ def parse_resume(resume_text: str) -> Resume:
     resume = Resume()
 
     resume.experiences = extract_experiences(resume_text)
+
+    resume.projects = extract_projects(resume_text)
 
     current_section = None
     current_skill_category = None

@@ -69,6 +69,8 @@ class Resume:
 
     experiences: list[Experience] = field(default_factory=list)
 
+    projects: list[Project] = field(default_factory=list)
+
     education: list[Education] = field(default_factory=list)
 
     certifications: list[Certification] = field(default_factory=list)
