@@ -495,6 +495,12 @@ def analyze_resume(resume_text: str, job_description: str):
 
     certifications = extract_certifications(resume_text)
 
+    resume.projects = projects
+
+    resume.education = education
+
+    resume.certifications = certifications
+
     formatting_metrics = extract_formatting_metrics(
     resume_text
     )
@@ -579,6 +585,12 @@ def analyze_resume(resume_text: str, job_description: str):
     result.experience_years = candidate_years
 
     result.required_experience_years = required_years
+
+    result.resume = resume
+
+    result.skill_match = skill_match
+
+    result.formatting_metrics = formatting_metrics
 
     return result
 

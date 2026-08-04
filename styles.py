@@ -157,6 +157,49 @@ def apply_custom_styles():
             border: 1px solid rgba(148, 163, 184, 0.20) !important;
         }
 
+        .priority-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.3rem 0.55rem;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            font-size: 0.78rem;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+
+        .priority-high {
+            background: rgba(239, 68, 68, 0.18);
+            color: #fecaca;
+            border-color: rgba(248, 113, 113, 0.42);
+        }
+
+        .priority-medium {
+            background: rgba(245, 158, 11, 0.18);
+            color: #fde68a;
+            border-color: rgba(251, 191, 36, 0.42);
+        }
+
+        .priority-low {
+            background: rgba(34, 197, 94, 0.16);
+            color: #bbf7d0;
+            border-color: rgba(74, 222, 128, 0.38);
+        }
+
+        .priority-default {
+            background: rgba(148, 163, 184, 0.14);
+            color: #e2e8f0;
+        }
+
+        .improvement-label {
+            color: #94a3b8;
+            font-size: 0.78rem;
+            font-weight: 800;
+            margin-top: 0.6rem;
+            text-transform: uppercase;
+        }
+
         section[data-testid="stSidebar"] {
             background: rgba(2, 6, 23, 0.92);
             border-right: 1px solid rgba(148, 163, 184, 0.15);

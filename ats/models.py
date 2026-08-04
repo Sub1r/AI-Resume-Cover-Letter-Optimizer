@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 
 @dataclass
@@ -26,6 +28,10 @@ class ATSResult:
 
     experience_years: int = 0
     required_experience_years: int = 0
+
+    resume: Resume | None = None
+    skill_match: SkillMatch | None = None
+    formatting_metrics: FormattingMetrics | None = None
 
 @dataclass
 class JobDescription:

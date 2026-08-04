@@ -2,6 +2,8 @@ import streamlit as st
 from prompts import build_resume_analysis_prompt
 from ai_client import get_ai_response
 from ats_utils import analyze_resume
+from ats.improvement.improvement_context import ImprovementContext
+from ats.improvement.improvement_engine import generate_improvement_report
 from file_handler import extract_text_from_file
 from response_parser import parse_ai_response
 from ui_components import display_analysis_dashboard
@@ -198,6 +200,17 @@ if analyze_button:
             job_description
         )
 
+        improvement_context = ImprovementContext(
+            resume=ats_result.resume,
+            ats_result=ats_result,
+            skill_match=ats_result.skill_match,
+            formatting_metrics=ats_result.formatting_metrics,
+        )
+
+        improvement_report = generate_improvement_report(
+            improvement_context,
+        )
+
         prompt = build_resume_analysis_prompt(
             resume_text,
             job_description
@@ -226,5 +239,6 @@ if analyze_button:
             ats_result.missing_skills,
             sections,
             ai_response,
+            improvement_report,
             category_matches=ats_result.category_matches,
         )
