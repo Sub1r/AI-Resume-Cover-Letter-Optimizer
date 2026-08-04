@@ -1,11 +1,35 @@
 from ats.improvement.improvement_engine import (
     generate_improvement_report,
 )
-from ats.models import ATSResult, SkillMatch
+from ats.models import (
+    ATSResult,
+    Education,
+    Project,
+    Resume,
+    SkillMatch,
+)
+
+
+def make_complete_resume() -> Resume:
+    return Resume(
+        projects=[
+            Project(
+                name="ATS Analyzer",
+                description="Built with Python",
+            )
+        ],
+        education=[
+            Education(
+                degree="B.Sc Computer Science",
+                institution="XYZ University",
+            )
+        ],
+    )
 
 
 def test_empty_skill_match_returns_empty_report():
     result = ATSResult()
+    resume = make_complete_resume()
 
     skill_match = SkillMatch(
         matched={"python"},
@@ -14,6 +38,7 @@ def test_empty_skill_match_returns_empty_report():
 
     report = generate_improvement_report(
         result,
+        resume,
         skill_match,
     )
 
@@ -22,6 +47,7 @@ def test_empty_skill_match_returns_empty_report():
 
 def test_missing_skills_are_added_to_report():
     result = ATSResult()
+    resume = make_complete_resume()
 
     skill_match = SkillMatch(
         matched={"python"},
@@ -30,6 +56,7 @@ def test_missing_skills_are_added_to_report():
 
     report = generate_improvement_report(
         result,
+        resume,
         skill_match,
     )
 

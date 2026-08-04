@@ -1,23 +1,32 @@
-from ats.models import ATSResult, SkillMatch
+from ats.models import ATSResult, Resume, SkillMatch
 
-from .experience_improvements import (
-    generate_experience_improvements,
+from .education_improvements import generate_education_improvements
+from .experience_improvements import generate_experience_improvements
+from .improvement_models import (
+    Improvement,
+    ImprovementReport,
 )
-from .improvement_models import ImprovementReport
-from .skill_improvements import (
-    generate_skill_improvements,
-)
+from .project_improvements import generate_project_improvements
+from .skill_improvements import generate_skill_improvements
 
 
 def generate_improvement_report(
     result: ATSResult,
+    resume: Resume,
     skill_match: SkillMatch,
 ) -> ImprovementReport:
-
-    improvements = []
+    improvements: list[Improvement] = []
 
     improvements.extend(
         generate_skill_improvements(skill_match)
+    )
+
+    improvements.extend(
+        generate_project_improvements(resume)
+    )
+
+    improvements.extend(
+        generate_education_improvements(resume)
     )
 
     improvements.extend(
@@ -25,5 +34,5 @@ def generate_improvement_report(
     )
 
     return ImprovementReport(
-        improvements=improvements
+        improvements=improvements,
     )
