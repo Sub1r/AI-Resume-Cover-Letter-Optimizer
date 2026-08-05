@@ -43,3 +43,14 @@ def test_no_experience_required_returns_empty_list():
     improvements = generate_experience_improvements(result)
 
     assert improvements == []
+
+def test_unknown_required_experience_years_returns_empty_list():
+
+    result = ATSResult(
+        experience_years=3,
+        required_experience_years=None,
+    )
+
+    improvements = generate_experience_improvements(result)
+
+    assert improvements == []
