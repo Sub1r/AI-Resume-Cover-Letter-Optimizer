@@ -7,6 +7,9 @@ def generate_experience_improvements(
     result: ATSResult,
 ) -> list[Improvement]:
 
+    if result.required_experience_years is None:
+        return []
+
     if result.required_experience_years == 0:
         return []
 
