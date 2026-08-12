@@ -8,6 +8,12 @@ from file_handler import extract_text_from_file
 from response_parser import parse_ai_response
 from ui_components import display_analysis_dashboard
 from styles import apply_custom_styles
+from ats.rewrite.rewrite_engine import RewriteEngine
+from ats.rewrite.ollama_provider import OllamaProvider
+
+rewrite_engine = RewriteEngine(
+    OllamaProvider(),
+)
 
 st.set_page_config(
     page_title="AI Resume & Cover Letter Optimizer",
@@ -209,6 +215,10 @@ if analyze_button:
 
         improvement_report = generate_improvement_report(
             improvement_context,
+        )
+
+        improvement_report = rewrite_engine.rewrite_report(
+            improvement_report
         )
 
         prompt = build_resume_analysis_prompt(
