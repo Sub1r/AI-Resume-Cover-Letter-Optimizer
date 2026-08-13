@@ -10,6 +10,7 @@ from ui_components import display_analysis_dashboard
 from styles import apply_custom_styles
 from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
+from ats.rewrite.rewrite_styles import RewriteStyle
 
 rewrite_engine = BatchRewriteEngine(
     OllamaProvider(),
@@ -53,6 +54,12 @@ with st.sidebar:
     st.divider()
 
     st.header("Project Info")
+    rewrite_style = st.selectbox(
+        "Rewrite Style",
+        options=list(RewriteStyle),
+        index=0,
+        help="Choose how AI rewrites resume recommendations.",
+    )
     st.write("Model: Llama 3.2 3B via Ollama")
     st.write("Built with: Python + Streamlit")
 
@@ -204,6 +211,11 @@ if analyze_button:
         ats_result = analyze_resume(
             resume_text,
             job_description
+        )
+
+        rewrite_engine = BatchRewriteEngine(
+            provider=OllamaProvider(),
+            rewrite_style=rewrite_style,
         )
 
         improvement_context = ImprovementContext(

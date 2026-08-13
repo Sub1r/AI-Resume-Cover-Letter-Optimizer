@@ -20,6 +20,7 @@ from .grouping import (
 from .rewrite_models import (
     RewriteRequest,
 )
+from .rewrite_styles import RewriteStyle
 
 
 class BatchRewriteEngine:
@@ -27,8 +28,10 @@ class BatchRewriteEngine:
     def __init__(
         self,
         provider: AIProvider,
+        rewrite_style: RewriteStyle = RewriteStyle.PROFESSIONAL,
     ):
         self.provider = provider
+        self.rewrite_style = rewrite_style
 
 
     def rewrite_report(
@@ -61,7 +64,7 @@ class BatchRewriteEngine:
 
         request = BatchRewriteRequest(
             category=category,
-            rewrite_goal="Professional",
+            rewrite_goal=self.rewrite_style,
             items=[
                 BatchRewriteItem(
                     id=i,

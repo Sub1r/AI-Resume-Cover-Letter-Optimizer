@@ -6,10 +6,12 @@ from ats.improvement.improvement_models import (
 from ats.rewrite.batch_rewrite_engine import (
     BatchRewriteEngine,
 )
+
 from ats.rewrite.fake_batch_provider import (
     FakeBatchProvider,
 )
 
+from ats.rewrite.rewrite_styles import RewriteStyle
 
 def test_batch_rewrite_engine_success():
 
@@ -56,3 +58,12 @@ def test_batch_rewrite_engine_success():
         rewritten.improvements[1].recommendation
         == "Improved recommendation 2."
     )
+
+def test_batch_rewrite_engine_uses_selected_style():
+
+    engine = BatchRewriteEngine(
+        FakeBatchProvider(),
+        rewrite_style=RewriteStyle.FRIENDLY,
+    )
+
+    assert engine.rewrite_style == RewriteStyle.FRIENDLY
