@@ -8,10 +8,10 @@ from file_handler import extract_text_from_file
 from response_parser import parse_ai_response
 from ui_components import display_analysis_dashboard
 from styles import apply_custom_styles
-from ats.rewrite.rewrite_engine import RewriteEngine
+from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
 
-rewrite_engine = RewriteEngine(
+rewrite_engine = BatchRewriteEngine(
     OllamaProvider(),
 )
 
