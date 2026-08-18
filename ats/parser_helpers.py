@@ -14,15 +14,17 @@ def normalize_delimiters(text: str) -> str:
     """
 
     separators = [
-    ";",
-    "|",
-    "/",
-    "•",
-    "·",
-]
+        ";",
+        "|",
+        "•",
+        "·",
+    ]
 
     for sep in separators:
         text = text.replace(sep, ",")
+
+    # Only treat slashes surrounded by spaces as separators.
+    text = re.sub(r"\s+/\s+", ",", text)
 
     text = re.sub(r"\band\b", ",", text)
     text = re.sub(r"\bor\b", ",", text)

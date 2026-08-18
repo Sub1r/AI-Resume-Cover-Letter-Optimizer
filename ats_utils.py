@@ -495,6 +495,10 @@ def analyze_resume(resume_text: str, job_description: str):
 
     certifications = extract_certifications(resume_text)
 
+    for certification in certifications:
+        normalized = normalize_text(certification.name)
+        resume.skills.add(normalized)
+
     resume.projects = projects
 
     resume.education = education

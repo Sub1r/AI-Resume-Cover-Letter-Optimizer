@@ -1,11 +1,11 @@
 def parse_ai_response(ai_response):
     sections = {
-        "Match Score": "",
+        "ATS Score Explanation": "",
         "Strong Matches": "",
         "Missing Skills or Keywords": "",
         "Resume Improvement Suggestions": "",
         "Tailored Cover Letter": "",
-        "Interview Preparation Questions": ""
+        "Interview Preparation Questions": "",
     }
 
     # Defensive check to prevent errors if the AI response is invalid
@@ -16,6 +16,9 @@ def parse_ai_response(ai_response):
 
     for line in ai_response.splitlines():
         cleaned_line = line.strip().replace("#", "").strip()
+
+        if cleaned_line == "Match Score":
+            cleaned_line = "ATS Score Explanation"
 
         if cleaned_line in sections:
             current_section = cleaned_line

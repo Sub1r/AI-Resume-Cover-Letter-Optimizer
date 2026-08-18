@@ -3,6 +3,7 @@ SYNONYM_MAP = {
     # Cloud
     "amazon web services": "aws",
     "amazon aws": "aws",
+    "aws cloud practitioner": "aws",
 
     # DevOps
     "continuous integration": "ci/cd",

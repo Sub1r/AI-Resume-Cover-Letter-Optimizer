@@ -1,0 +1,74 @@
+JOHN SMITH
+
+Email: john.smith@email.com
+Phone: +1-555-123-4567
+Location: Austin, TX
+LinkedIn: linkedin.com/in/johnsmith
+GitHub: github.com/johnsmith
+
+PROFESSIONAL SUMMARY
+
+Junior Python Developer with experience building web applications, REST APIs, and automation scripts using Python. Passionate about AI and backend development with strong problem-solving and teamwork skills.
+
+SKILLS
+
+Python
+Flask
+FastAPI
+SQLite
+PostgreSQL
+Git
+GitHub
+REST API
+HTML
+CSS
+JavaScript
+Docker
+Linux
+Pytest
+
+WORK EXPERIENCE
+
+Python Developer Intern
+TechNova Solutions
+June 2024 - Present
+
+• Built REST APIs using FastAPI.
+• Developed automation scripts that reduced manual work by 40%.
+• Wrote unit tests using Pytest.
+• Worked with Git and GitHub.
+• Collaborated with a team of five developers.
+
+PROJECTS
+
+AI Resume Analyzer
+
+• Developed a resume analyzer using Python.
+• Implemented ATS keyword matching.
+• Generated PDF reports.
+• Used Streamlit for the interface.
+
+Task Manager API
+
+• Built CRUD REST API using FastAPI.
+• Connected PostgreSQL database.
+• Dockerized the application.
+
+EDUCATION
+
+Bachelor of Science in Computer Science
+University of Texas
+2024
+
+CERTIFICATIONS
+
+Python for Everybody
+AWS Cloud Practitioner
+
+SOFT SKILLS
+
+Communication
+Problem Solving
+Teamwork
+Time Management
+Adaptability

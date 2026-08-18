@@ -1,4 +1,5 @@
 import streamlit as st
+from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
 from ai_client import get_ai_response
 from ats_utils import analyze_resume
@@ -233,16 +234,23 @@ if analyze_button:
             improvement_report
         )
 
+        ai_context = build_ai_context(
+            ats_result,
+            improvement_report,
+        )
+
         prompt = build_resume_analysis_prompt(
             resume_text,
-            job_description
+            job_description,
+            ai_context,
         )
 
         with st.spinner(
-             "Analyzing your resume and generating personalized recommendations..."
-       ):
+            "Analyzing your resume and generating personalized recommendations..."
+        ):
             try:
                 ai_response = get_ai_response(prompt)
+
                 sections = parse_ai_response(ai_response)
 
             except Exception:

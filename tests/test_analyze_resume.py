@@ -127,3 +127,27 @@ def test_analyze_resume_includes_formatting_score():
     assert "formatting" in result.section_scores
 
     assert 0 <= result.section_scores["formatting"] <= 5
+
+def test_certification_contributes_to_skill_matching():
+
+    resume = """
+    Skills
+    Python
+
+    Certifications
+    AWS Cloud Practitioner
+    """
+
+    job_description = """
+    Required Skills
+
+    AWS
+    Python
+    """
+
+    result = analyze_resume(
+        resume,
+        job_description,
+    )
+
+    assert "aws" in result.matched_skills

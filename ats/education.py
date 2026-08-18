@@ -22,6 +22,27 @@ def extract_education(
     current_field = ""
     current_institution = ""
 
+    def save_current_education():
+
+        nonlocal current_degree, current_field, current_institution
+
+        if (
+            current_degree
+            and current_institution
+        ):
+
+            education.append(
+                Education(
+                    degree=current_degree,
+                    institution=current_institution,
+                    field=current_field,
+                )
+            )
+
+            current_degree = ""
+            current_field = ""
+            current_institution = ""
+
     for line in lines:
 
         if line.lower() == "education":
@@ -45,7 +66,7 @@ def extract_education(
         ):
 
             current_institution = line
-
+            save_current_education()
             
         if any(
             keyword in lower_line
@@ -60,9 +81,7 @@ def extract_education(
         ):
 
             current_field = line
-
-            continue
-
+            
 
         if any(
             keyword in lower_line
@@ -77,24 +96,6 @@ def extract_education(
         ):
 
             current_degree = line
-
-
-        if (
-            current_degree
-            and current_institution
-        ):
-
-            education.append(
-                Education(
-                    degree=current_degree,
-                    institution=current_institution,
-                    field=current_field,
-                )
-            )
-
-            current_degree = ""
-            current_field = ""
-            current_institution = ""
-
+            save_current_education()
 
     return education

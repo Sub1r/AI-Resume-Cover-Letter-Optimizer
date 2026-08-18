@@ -250,7 +250,7 @@ def display_analysis_dashboard(
         with st.container(border=True):
 
             st.metric(
-                label="Keyword Match Score",
+                label="ATS Keyword Match Score",
                 value=f"{ats_score}/100"
             )
 
@@ -320,9 +320,11 @@ As these modules are implemented, the ATS score will become a more comprehensive
 
     display_section(
         "Overall Match Summary",
-        sections.get("Match Score"),
+        sections.get(
+            "ATS Score Explanation"
+        ),
         "📋",
-        True
+        True,
     )
 
     display_section(
