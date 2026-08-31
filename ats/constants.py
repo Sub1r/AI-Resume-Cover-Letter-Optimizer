@@ -23,6 +23,8 @@ SYNONYM_MAP = {
     "large language models": "llm",
 
     # Databases
+    "postgre sql": "postgresql",
+    "postgres sql": "postgresql",
     "postgres": "postgresql",
 
     # Common formatting

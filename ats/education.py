@@ -1,4 +1,6 @@
 from ats.models import Education
+from ats.parser_constants import RESUME_SECTION_HEADERS
+from ats.parser_helpers import detect_section_header
 
 
 def extract_education(
@@ -26,10 +28,7 @@ def extract_education(
 
         nonlocal current_degree, current_field, current_institution
 
-        if (
-            current_degree
-            and current_institution
-        ):
+        if current_degree and current_institution:
 
             education.append(
                 Education(
@@ -39,36 +38,47 @@ def extract_education(
                 )
             )
 
-            current_degree = ""
-            current_field = ""
-            current_institution = ""
+        # Always clear the in-progress entry.  An incomplete entry must not
+        # leak its degree or field into the next education record.
+        current_degree = ""
+        current_field = ""
+        current_institution = ""
 
     for line in lines:
 
-        if line.lower() == "education":
+        section = detect_section_header(
+            line,
+            RESUME_SECTION_HEADERS,
+        )
+
+        if section == "education":
+            # Support repeated Education headers without combining records.
+            if in_education:
+                save_current_education()
             in_education = True
             continue
 
         if not in_education:
             continue
 
+        if section:
+            save_current_education()
+            break
+
 
         lower_line = line.lower()
 
 
-        if any(
+        is_institution = any(
             keyword in lower_line
             for keyword in [
                 "university",
                 "college",
                 "institute",
             ]
-        ):
+        )
 
-            current_institution = line
-            save_current_education()
-            
-        if any(
+        is_field = any(
             keyword in lower_line
             for keyword in [
                 "computer science",
@@ -78,12 +88,9 @@ def extract_education(
                 "science",
                 "management",
             ]
-        ):
+        )
 
-            current_field = line
-            
-
-        if any(
+        is_degree = any(
             keyword in lower_line
             for keyword in [
                 "bachelor",
@@ -93,9 +100,26 @@ def extract_education(
                 "mba",
                 "phd",
             ]
-        ):
+        )
 
-            current_degree = line
+        # A repeated degree or institution starts the next record.  Detect
+        # this before assigning attributes so a new field cannot overwrite
+        # the prior record while it is being finalized.
+        if (
+            (is_degree and current_degree)
+            or (is_institution and current_institution)
+        ):
             save_current_education()
+
+        if is_degree:
+            current_degree = line
+
+        if is_institution:
+            current_institution = line
+
+        if is_field:
+            current_field = line
+
+    save_current_education()
 
     return education

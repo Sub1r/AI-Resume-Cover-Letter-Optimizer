@@ -68,7 +68,9 @@ class BatchRewriteEngine:
             items=[
                 BatchRewriteItem(
                     id=i,
-                    original_text=improvement.recommendation,
+                    title=improvement.title,
+                    issue=improvement.issue,
+                    recommendation=improvement.recommendation,
                 )
                 for i, improvement in enumerate(
                     improvements,
@@ -76,6 +78,25 @@ class BatchRewriteEngine:
                 )
             ],
         )
+
+        print("=" * 80)
+        print("CATEGORY:", category)
+
+        for item in request.items:
+            print(f"""
+        ID: {item.id}
+
+        TITLE:
+        {item.title}
+
+        ISSUE:
+        {item.issue}
+
+        RECOMMENDATION:
+        {item.recommendation}
+        """)
+
+        print("=" * 80)
 
         prompt = build_batch_rewrite_prompt(request)
 
@@ -88,6 +109,10 @@ class BatchRewriteEngine:
         result = self.provider.rewrite(
             rewrite_request,
         )
+
+        print("=" * 80)
+        print(result.rewritten_text)
+        print("=" * 80)
 
         if (
             not result.success

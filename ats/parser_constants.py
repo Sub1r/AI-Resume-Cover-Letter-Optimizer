@@ -2,6 +2,7 @@ RESUME_SECTION_HEADERS = {
 
     "skills": "skills",
     "technical skills": "skills",
+    "soft skills": "skills",
     "technologies": "skills",
     "tech stack": "skills",
 

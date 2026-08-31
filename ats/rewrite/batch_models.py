@@ -4,7 +4,9 @@ from dataclasses import dataclass
 @dataclass
 class BatchRewriteItem:
     id: int
-    original_text: str
+    title: str
+    issue: str
+    recommendation: str
 
 
 @dataclass
