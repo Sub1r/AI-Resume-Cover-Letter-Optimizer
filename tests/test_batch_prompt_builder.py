@@ -15,11 +15,16 @@ def test_build_batch_rewrite_prompt():
         items=[
             BatchRewriteItem(
                 id=1,
-                original_text="Add Python.",
+                title="Missing Technical Skills",
+                issue="Python is missing from the resume.",
+                recommendation="Add Python.",
             ),
+
             BatchRewriteItem(
                 id=2,
-                original_text="Add Docker.",
+                title="Missing Technical Skills",
+                issue="Docker is missing from the resume.",
+                recommendation="Add Docker.",
             ),
         ],
     )
@@ -37,5 +42,5 @@ def test_build_batch_rewrite_prompt():
 
     assert '"rewritten"' in prompt
 
-    assert "Return ONLY valid JSON." in prompt
-    assert "Never invent information." in prompt
+    assert "Return ONLY JSON." in prompt
+    assert "Never invent facts." in prompt
