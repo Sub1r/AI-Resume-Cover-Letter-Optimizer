@@ -6,11 +6,12 @@ from ..models import RecommendationTemplate
 EXPERIENCE_GAP_TEMPLATE = RecommendationTemplate(
     key="experience.gap",
     category="experience",
-    title="Address an experience gap",
+    title="Experience Requirement",
     message=(
-        "Where your existing experience is relevant, make the connection explicit "
-        "with a focused bullet that names the responsibility, tools, and measurable "
-        "outcome. Do not claim time in a role or responsibility you did not hold; use "
-        "adjacent, verifiable experience to improve ATS coverage."
+        "Highlight relevant experience you can accurately substantiate, including "
+        "professional, freelance, internship, contract, research, academic-project, "
+        "or open-source work where applicable. Focus on the responsibilities, tools, "
+        "and outcomes that demonstrate your qualifications; do not add roles, dates, "
+        "or years of experience that are not supported by your background."
     ),
 )

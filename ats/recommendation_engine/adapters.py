@@ -1,8 +1,8 @@
 """Adapters that translate ATS findings into recommendation-engine input."""
 
-from ats.models import SkillMatch
+from ats.models import ATSResult, SkillMatch
 
-from .findings import SkillFinding
+from .findings import ExperienceGapFinding, SkillFinding
 
 
 def adapt_skill_match(skill_match: SkillMatch) -> list[SkillFinding]:
@@ -12,3 +12,12 @@ def adapt_skill_match(skill_match: SkillMatch) -> list[SkillFinding]:
         SkillFinding(skill=skill)
         for skill in sorted(skill_match.missing)
     ]
+
+
+def adapt_experience_gap(result: ATSResult) -> ExperienceGapFinding:
+    """Translate ATS experience values into a factual experience-gap finding."""
+
+    return ExperienceGapFinding(
+        candidate_years=result.experience_years,
+        required_years=result.required_experience_years,
+    )

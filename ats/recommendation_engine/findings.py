@@ -19,6 +19,9 @@ class SkillFinding(RecommendationFinding):
 class ExperienceGapFinding(RecommendationFinding):
     """An ATS finding that relevant experience coverage is incomplete."""
 
+    candidate_years: int
+    required_years: int
+
 
 @dataclass(frozen=True, slots=True)
 class MissingEducationFinding(RecommendationFinding):

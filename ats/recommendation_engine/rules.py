@@ -3,6 +3,7 @@
 This module has no ATS, scoring, improvement-engine, or rewrite-engine logic.
 """
 
+from .findings import ExperienceGapFinding
 from .models import RecommendationTemplate
 from .templates.certifications import MISSING_CERTIFICATION_TEMPLATE
 from .templates.education import MISSING_DEGREE_TEMPLATE
@@ -24,8 +25,10 @@ def get_skill_template(skill: str) -> RecommendationTemplate | None:
     return SKILL_TEMPLATES.get(aliases.get(normalized_skill, normalized_skill))
 
 
-def get_experience_template() -> RecommendationTemplate:
-    """Return the reusable experience-gap template."""
+def get_experience_template(
+    finding: ExperienceGapFinding,
+) -> RecommendationTemplate:
+    """Return the template for a factual experience-gap finding."""
 
     return EXPERIENCE_GAP_TEMPLATE
 

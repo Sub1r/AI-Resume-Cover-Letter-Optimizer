@@ -45,7 +45,7 @@ class RecommendationGenerator:
         if isinstance(finding, SkillFinding):
             return get_skill_template(finding.skill)
         if isinstance(finding, ExperienceGapFinding):
-            return get_experience_template()
+            return get_experience_template(finding)
         if isinstance(finding, MissingEducationFinding):
             return get_education_template()
         if isinstance(finding, MissingCertificationFinding):
