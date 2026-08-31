@@ -1,15 +1,31 @@
 """Foundation for rule-based, fact-preserving ATS recommendations.
 
-This package is intentionally not connected to ATS analysis, scoring, the
-improvement engine, or the LLM rewrite engine.
+The package owns typed findings, rule selection, and reusable recommendation
+content. It does not call ATS analysis, scoring, or the LLM rewrite engine.
 """
 
+from .findings import (
+    ExperienceGapFinding,
+    FormattingFinding,
+    MissingCertificationFinding,
+    MissingEducationFinding,
+    RecommendationFinding,
+    SkillFinding,
+    SoftSkillFinding,
+)
 from .generator import RecommendationGenerator
 from .models import Recommendation, RecommendationContext, RecommendationTemplate
 
 __all__ = [
     "Recommendation",
     "RecommendationContext",
+    "RecommendationFinding",
     "RecommendationGenerator",
     "RecommendationTemplate",
+    "SkillFinding",
+    "ExperienceGapFinding",
+    "MissingEducationFinding",
+    "MissingCertificationFinding",
+    "FormattingFinding",
+    "SoftSkillFinding",
 ]

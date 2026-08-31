@@ -2,10 +2,31 @@
 
 from ats.improvement.skill_improvements import generate_skill_improvements
 from ats.models import SkillMatch
+from ats.recommendation_engine.adapters import adapt_skill_match
+from ats.recommendation_engine.findings import SkillFinding
+from ats.recommendation_engine.generator import RecommendationGenerator
 
 
 def _skill_match(*skills: str) -> SkillMatch:
     return SkillMatch(missing=set(skills))
+
+
+def test_skill_finding_retains_the_missing_skill():
+    finding = SkillFinding(skill="sql")
+
+    assert finding.skill == "sql"
+
+
+def test_skill_adapter_returns_typed_findings():
+    findings = adapt_skill_match(_skill_match("sql", "docker"))
+
+    assert findings == [SkillFinding(skill="docker"), SkillFinding(skill="sql")]
+
+
+def test_generator_accepts_typed_skill_findings():
+    recommendations = RecommendationGenerator().generate([SkillFinding(skill="sql")])
+
+    assert [recommendation.template_key for recommendation in recommendations] == ["skill.sql"]
 
 
 def test_sql_skill_uses_sql_template():

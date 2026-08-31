@@ -1,15 +1,23 @@
-"""Minimal orchestration for a future recommendation-engine integration.
+"""Minimal orchestration for generating recommendations from typed findings.
 
-The generator accepts neutral finding mappings, looks up wording, and returns
-structured recommendation objects. It does not call the ATS or rewrite engine.
+The generator selects wording and returns structured recommendation objects. It
+does not call ATS analysis or the rewrite engine.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Sequence
 
-from .models import Recommendation, RecommendationContext, RecommendationTemplate
+from .findings import (
+    ExperienceGapFinding,
+    FormattingFinding,
+    MissingCertificationFinding,
+    MissingEducationFinding,
+    RecommendationFinding,
+    SkillFinding,
+    SoftSkillFinding,
+)
+from .models import Recommendation, RecommendationTemplate
 from .rules import (
     get_certification_template,
     get_education_template,
@@ -21,49 +29,39 @@ from .rules import (
 
 
 class RecommendationGenerator:
-    """Build recommendations from normalized future ATS findings.
+    """Build recommendations from normalized, typed recommendation findings."""
 
-    Finding mappings are deliberately used until the ATS exposes a stable
-    integration contract. This class does not integrate with that contract yet.
-    """
-
-    def generate(self, findings: Sequence[Mapping[str, Any]]) -> list[Recommendation]:
+    def generate(self, findings: Sequence[RecommendationFinding]) -> list[Recommendation]:
         """Create recommendations for recognized finding categories only."""
 
         recommendations: list[Recommendation] = []
         for finding in findings:
             template = self._find_template(finding)
             if template is not None:
-                recommendations.append(self._build_recommendation(template, finding))
+                recommendations.append(self._build_recommendation(template))
         return recommendations
 
-    def _find_template(self, finding: Mapping[str, Any]) -> RecommendationTemplate | None:
-        category = str(finding.get("category", "")).strip().casefold()
-        if category == "skill":
-            return get_skill_template(str(finding.get("skill", "")))
-        if category == "experience_gap":
+    def _find_template(self, finding: RecommendationFinding) -> RecommendationTemplate | None:
+        if isinstance(finding, SkillFinding):
+            return get_skill_template(finding.skill)
+        if isinstance(finding, ExperienceGapFinding):
             return get_experience_template()
-        if category == "missing_degree":
+        if isinstance(finding, MissingEducationFinding):
             return get_education_template()
-        if category == "missing_certification":
+        if isinstance(finding, MissingCertificationFinding):
             return get_certification_template()
-        if category == "formatting":
+        if isinstance(finding, FormattingFinding):
             return get_formatting_template()
-        if category == "soft_skill":
+        if isinstance(finding, SoftSkillFinding):
             return get_soft_skill_template()
         return None
 
     @staticmethod
-    def _build_recommendation(
-        template: RecommendationTemplate, finding: Mapping[str, Any]
-    ) -> Recommendation:
-        context = RecommendationContext(
-            attributes={key: str(value) for key, value in finding.items() if value is not None}
-        )
+    def _build_recommendation(template: RecommendationTemplate) -> Recommendation:
         return Recommendation(
             template_key=template.key,
             category=template.category,
             title=template.title,
-            content=template.render(context),
+            content=template.render(),
             actions=template.actions,
         )

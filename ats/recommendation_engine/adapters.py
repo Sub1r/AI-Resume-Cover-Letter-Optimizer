@@ -2,11 +2,13 @@
 
 from ats.models import SkillMatch
 
+from .findings import SkillFinding
 
-def adapt_skill_match(skill_match: SkillMatch) -> list[dict[str, str]]:
+
+def adapt_skill_match(skill_match: SkillMatch) -> list[SkillFinding]:
     """Translate missing ATS skills into neutral generator findings."""
 
     return [
-        {"category": "skill", "skill": skill}
+        SkillFinding(skill=skill)
         for skill in sorted(skill_match.missing)
     ]
