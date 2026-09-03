@@ -41,3 +41,5 @@ class FormattingFinding(RecommendationFinding):
 @dataclass(frozen=True, slots=True)
 class SoftSkillFinding(RecommendationFinding):
     """An ATS finding that a soft skill needs factual evidence."""
+
+    missing_skills: tuple[str, ...]

@@ -7,6 +7,7 @@ from .findings import (
     MissingCertificationFinding,
     MissingEducationFinding,
     SkillFinding,
+    SoftSkillFinding,
 )
 
 
@@ -38,3 +39,9 @@ def adapt_missing_certification(resume: Resume) -> MissingCertificationFinding:
     """Translate a missing certification section into a neutral finding."""
 
     return MissingCertificationFinding()
+
+
+def adapt_soft_skill_match(match: SkillMatch) -> SoftSkillFinding:
+    """Translate missing ATS soft skills into a neutral finding."""
+
+    return SoftSkillFinding(missing_skills=tuple(sorted(match.missing)))

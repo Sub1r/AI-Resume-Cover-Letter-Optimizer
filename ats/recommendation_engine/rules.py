@@ -10,7 +10,7 @@ from .templates.education import MISSING_DEGREE_TEMPLATE
 from .templates.experience import EXPERIENCE_GAP_TEMPLATE
 from .templates.formatting import STANDARD_SECTION_TEMPLATE
 from .templates.skills import SKILL_TEMPLATES
-from .templates.soft_skills import COLLABORATION_TEMPLATE
+from .templates.soft_skills import SOFT_SKILL_EVIDENCE_TEMPLATE
 
 
 def get_skill_template(skill: str) -> RecommendationTemplate | None:
@@ -52,6 +52,6 @@ def get_formatting_template() -> RecommendationTemplate:
 
 
 def get_soft_skill_template() -> RecommendationTemplate:
-    """Return the reusable collaboration-evidence template."""
+    """Return the reusable soft-skill-evidence template."""
 
-    return COLLABORATION_TEMPLATE
+    return SOFT_SKILL_EVIDENCE_TEMPLATE

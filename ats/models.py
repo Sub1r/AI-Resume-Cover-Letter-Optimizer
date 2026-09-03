@@ -31,6 +31,7 @@ class ATSResult:
 
     resume: Resume | None = None
     skill_match: SkillMatch | None = None
+    soft_skill_match: SkillMatch | None = None
     formatting_metrics: FormattingMetrics | None = None
 
 @dataclass

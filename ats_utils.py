@@ -594,6 +594,8 @@ def analyze_resume(resume_text: str, job_description: str):
 
     result.skill_match = skill_match
 
+    result.soft_skill_match = soft_skill_match
+
     result.formatting_metrics = formatting_metrics
 
     return result

@@ -6,6 +6,7 @@ from .project_improvements import generate_project_improvements
 from .experience_improvements import generate_experience_improvements
 from .education_improvements import generate_education_improvements
 from .certification_improvements import generate_certification_improvements
+from .soft_skill_improvements import generate_soft_skill_improvements
 
 
 def generate_improvement_report(
@@ -45,6 +46,12 @@ def generate_improvement_report(
     improvements.extend(
         generate_certification_improvements(
             context.resume,
+        )
+    )
+
+    improvements.extend(
+        generate_soft_skill_improvements(
+            context.ats_result,
         )
     )
 

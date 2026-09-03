@@ -40,6 +40,9 @@ def test_analyze_resume_soft_skills_partial_match():
     result = analyze_resume(resume, job)
 
     assert result.section_scores["soft_skills"] == 5
+    assert result.soft_skill_match is not None
+    assert result.soft_skill_match.matched == {"communication"}
+    assert result.soft_skill_match.missing == {"leadership"}
 
 def test_analyze_resume_soft_skills_no_match():
     resume = """

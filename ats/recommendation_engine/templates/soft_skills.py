@@ -3,14 +3,13 @@
 from ..models import RecommendationTemplate
 
 
-COLLABORATION_TEMPLATE = RecommendationTemplate(
-    key="soft_skill.collaboration",
+SOFT_SKILL_EVIDENCE_TEMPLATE = RecommendationTemplate(
+    key="soft_skill.evidence",
     category="soft_skills",
-    title="Demonstrate collaboration with evidence",
+    title="Demonstrate soft skills with evidence",
     message=(
-        "Rather than listing collaboration as an unsupported trait, add a factual "
-        "experience bullet showing how you worked with a team, stakeholder, or partner "
-        "and what outcome resulted. This provides stronger evidence for both ATS and "
-        "human reviewers."
+        "Rather than listing soft skills as unsupported traits, add factual experience "
+        "bullets that show relevant responsibilities, collaboration, or outcomes. This "
+        "provides stronger evidence for both ATS and human reviewers."
     ),
 )
