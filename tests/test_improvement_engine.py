@@ -10,6 +10,7 @@ from ats.models import (
     ATSResult,
     Certification,
     Education,
+    FormattingMetrics,
     Project,
     Resume,
     SkillMatch,
@@ -82,3 +83,22 @@ def test_missing_skills_are_added_to_report():
 
     assert len(report.improvements) == 1
     assert report.improvements[0].category == "Skills"
+
+
+def test_formatting_improvements_are_added_to_report():
+    context = ImprovementContext(
+        resume=make_complete_resume(),
+        ats_result=ATSResult(),
+        skill_match=SkillMatch(),
+        formatting_metrics=FormattingMetrics(
+            has_contact_info=False,
+            section_headers_found=6,
+            total_lines=40,
+            empty_lines=6,
+        ),
+    )
+
+    report = generate_improvement_report(context)
+
+    assert len(report.improvements) == 1
+    assert report.improvements[0].category == "Formatting"

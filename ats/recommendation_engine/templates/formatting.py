@@ -3,6 +3,16 @@
 from ..models import RecommendationTemplate
 
 
+MISSING_CONTACT_INFORMATION_TEMPLATE = RecommendationTemplate(
+    key="formatting.missing_contact_information",
+    category="formatting",
+    title="Add complete contact information",
+    message=(
+        "Include your email address, phone number, and LinkedIn profile if applicable."
+    ),
+)
+
+
 STANDARD_SECTION_TEMPLATE = RecommendationTemplate(
     key="formatting.standard_sections",
     category="formatting",

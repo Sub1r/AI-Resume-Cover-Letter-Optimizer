@@ -4,6 +4,7 @@ from ats.models import ATSResult, Resume, SkillMatch
 
 from .findings import (
     ExperienceGapFinding,
+    FormattingFinding,
     MissingCertificationFinding,
     MissingEducationFinding,
     SkillFinding,
@@ -45,3 +46,9 @@ def adapt_soft_skill_match(match: SkillMatch) -> SoftSkillFinding:
     """Translate missing ATS soft skills into a neutral finding."""
 
     return SoftSkillFinding(missing_skills=tuple(sorted(match.missing)))
+
+
+def adapt_formatting_issue(issue_type: str) -> FormattingFinding:
+    """Translate a deterministic formatting issue into a neutral finding."""
+
+    return FormattingFinding(issue_type=issue_type)

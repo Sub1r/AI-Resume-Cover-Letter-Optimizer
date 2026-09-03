@@ -6,6 +6,7 @@ from .project_improvements import generate_project_improvements
 from .experience_improvements import generate_experience_improvements
 from .education_improvements import generate_education_improvements
 from .certification_improvements import generate_certification_improvements
+from .formatting_improvements import generate_formatting_improvements
 from .soft_skill_improvements import generate_soft_skill_improvements
 
 
@@ -54,6 +55,13 @@ def generate_improvement_report(
             context.ats_result,
         )
     )
+
+    if context.formatting_metrics is not None:
+        improvements.extend(
+            generate_formatting_improvements(
+                context.formatting_metrics,
+            )
+        )
 
     return ImprovementReport(
         improvements=improvements,

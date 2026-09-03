@@ -37,6 +37,8 @@ class MissingCertificationFinding(RecommendationFinding):
 class FormattingFinding(RecommendationFinding):
     """An ATS finding that resume formatting may impair parsing."""
 
+    issue_type: str
+
 
 @dataclass(frozen=True, slots=True)
 class SoftSkillFinding(RecommendationFinding):

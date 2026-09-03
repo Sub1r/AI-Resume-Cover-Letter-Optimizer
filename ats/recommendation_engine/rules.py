@@ -3,12 +3,15 @@
 This module has no ATS, scoring, improvement-engine, or rewrite-engine logic.
 """
 
-from .findings import ExperienceGapFinding
+from .findings import ExperienceGapFinding, FormattingFinding
 from .models import RecommendationTemplate
 from .templates.certifications import MISSING_CERTIFICATION_TEMPLATE
 from .templates.education import MISSING_DEGREE_TEMPLATE
 from .templates.experience import EXPERIENCE_GAP_TEMPLATE
-from .templates.formatting import STANDARD_SECTION_TEMPLATE
+from .templates.formatting import (
+    MISSING_CONTACT_INFORMATION_TEMPLATE,
+    STANDARD_SECTION_TEMPLATE,
+)
 from .templates.skills import SKILL_TEMPLATES
 from .templates.soft_skills import SOFT_SKILL_EVIDENCE_TEMPLATE
 
@@ -45,10 +48,16 @@ def get_certification_template() -> RecommendationTemplate:
     return MISSING_CERTIFICATION_TEMPLATE
 
 
-def get_formatting_template() -> RecommendationTemplate:
-    """Return the reusable ATS-readable formatting template."""
+def get_formatting_template(
+    finding: FormattingFinding,
+) -> RecommendationTemplate | None:
+    """Return the template for a deterministic formatting issue."""
 
-    return STANDARD_SECTION_TEMPLATE
+    templates = {
+        "missing_contact_information": MISSING_CONTACT_INFORMATION_TEMPLATE,
+        "incomplete_section_headings": STANDARD_SECTION_TEMPLATE,
+    }
+    return templates.get(finding.issue_type)
 
 
 def get_soft_skill_template() -> RecommendationTemplate:

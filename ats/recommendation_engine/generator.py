@@ -51,7 +51,7 @@ class RecommendationGenerator:
         if isinstance(finding, MissingCertificationFinding):
             return get_certification_template()
         if isinstance(finding, FormattingFinding):
-            return get_formatting_template()
+            return get_formatting_template(finding)
         if isinstance(finding, SoftSkillFinding):
             return get_soft_skill_template()
         return None
