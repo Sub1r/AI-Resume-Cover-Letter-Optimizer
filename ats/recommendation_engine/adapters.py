@@ -2,7 +2,12 @@
 
 from ats.models import ATSResult, Resume, SkillMatch
 
-from .findings import ExperienceGapFinding, MissingEducationFinding, SkillFinding
+from .findings import (
+    ExperienceGapFinding,
+    MissingCertificationFinding,
+    MissingEducationFinding,
+    SkillFinding,
+)
 
 
 def adapt_skill_match(skill_match: SkillMatch) -> list[SkillFinding]:
@@ -27,3 +32,9 @@ def adapt_missing_education(resume: Resume) -> MissingEducationFinding:
     """Translate a missing education section into a neutral finding."""
 
     return MissingEducationFinding()
+
+
+def adapt_missing_certification(resume: Resume) -> MissingCertificationFinding:
+    """Translate a missing certification section into a neutral finding."""
+
+    return MissingCertificationFinding()
