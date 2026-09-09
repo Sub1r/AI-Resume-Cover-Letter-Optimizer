@@ -13,9 +13,6 @@ from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_styles import RewriteStyle
 
-rewrite_engine = BatchRewriteEngine(
-    OllamaProvider(),
-)
 
 st.set_page_config(
     page_title="AI Resume & Cover Letter Optimizer",

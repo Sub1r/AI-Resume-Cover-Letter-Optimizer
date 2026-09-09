@@ -15,18 +15,22 @@ def test_app_uses_batch_rewrite_engine():
         for node in tree.body
     )
 
-    rewrite_engine_assignments = [
+    batch_engine_calls = [
         node
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Name)
-            and target.id == "rewrite_engine"
-            for target in node.targets
-        )
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "BatchRewriteEngine"
+    ]
+
+    rewrite_report_calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "rewrite_report"
     ]
 
     assert imported_batch_engine
-    assert len(rewrite_engine_assignments) == 1
-    assert isinstance(rewrite_engine_assignments[0].value, ast.Call)
-    assert rewrite_engine_assignments[0].value.func.id == "BatchRewriteEngine"
+    assert len(batch_engine_calls) == 1
+    assert len(rewrite_report_calls) == 1
