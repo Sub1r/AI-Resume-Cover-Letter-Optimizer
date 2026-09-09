@@ -24,6 +24,8 @@ from ats.normalization import (
 
 from ats.resume_parser import parse_resume
 
+from ats.job_parser import parse_job_description
+
 from ats.projects import extract_projects
 
 from ats.project_scoring import score_projects
@@ -67,8 +69,6 @@ from ats.formatting import extract_formatting_metrics
 
 from ats.formatting_scoring import score_formatting
 
-from ats.skill_categorizer import categorize_skills
-
 # ============================================================
 # CONFIGURATION
 # ============================================================
@@ -81,46 +81,6 @@ SCORE_WEIGHTS = {
     "certifications": 5,
     "soft_skills": 10,
     "formatting": 5,
-}
-
-SECTION_HEADERS = {
-
-    "requirements": "required",
-
-    "required qualifications": "required",
-
-    "required skills": "required",
-
-    "technical skills": "required",
-
-    "mandatory skills": "required",
-
-    "essential skills": "required",
-
-    "qualifications": "required",
-
-    "skills": "required",
-
-    "preferred": "preferred",
-
-    "preferred skills": "preferred",
-
-    "preferred qualifications": "preferred",
-    
-    "desired skills": "preferred",
-
-    "nice to have": "preferred",
-
-    "responsibilities": "responsibilities",
-
-    "what you'll do": "responsibilities",
-
-    "what you will do": "responsibilities",
-
-    "duties": "responsibilities",
-
-    "job responsibilities": "responsibilities",
-
 }
 
 # ============================================================
@@ -302,110 +262,6 @@ def legacy_parse_resume(resume_text: str) -> Resume:
                 resume.sections[current_section or "raw"] += line + "\n"
 
     return resume
-
-def parse_job_description(job_description: str) -> JobDescription:
-    """
-    Parse a job description into structured sections.
-
-    The parser reads the document line by line, detects section
-    headers, and extracts information into a structured
-    JobDescription object.
-    """
-
-    jd = JobDescription()
-
-    current_section = None
-    current_skill_category = None
-
-    for raw_line in job_description.splitlines():
-
-        line = raw_line.strip()
-
-        if not line:
-            continue
-
-        current_section_name = detect_section_header(
-            line,
-            SECTION_HEADERS,
-        )
-
-        if current_section_name:
-            current_section = current_section_name
-
-            # Reset the current skill category whenever we
-            # enter a new JD section.
-            current_skill_category = None
-
-            continue
-
-        if (
-            current_section in {"required", "preferred"}
-            and normalize_text(line) in CATEGORY_LABELS
-        ):
-            current_skill_category = normalize_text(line)
-            continue
-
-        items = extract_items_from_line(line)
-
-        if not items:
-            continue
-
-        if is_experience_requirement(line):
-            continue
-
-        if current_section == "required":
-
-            # Maintain backward compatibility
-            jd.required_skills.update(items)
-
-            # Try explicit categories first
-            categorized = extract_skill_categories(line)
-
-            # NEW:
-            # If the line doesn't contain an explicit category,
-            # infer categories from the individual skills.
-            if not categorized:
-                categorized = categorize_skills(items)
-
-            for category, skills in categorized.items():
-                jd.required_skill_categories.setdefault(
-                    category,
-                    set()
-                ).update(skills)
-
-            # Existing support for multi-line category layouts
-            if current_skill_category and items:
-                jd.required_skill_categories.setdefault(
-                    current_skill_category,
-                    set()
-                ).update(items)
-
-        elif current_section == "preferred":
-
-            # Maintain backward compatibility
-            jd.preferred_skills.update(items)
-
-            # Support inline categories
-            categorized = extract_skill_categories(line)
-
-            for category, skills in categorized.items():
-                jd.preferred_skill_categories.setdefault(
-                    category,
-                    set()
-                ).update(skills)
-
-            # Support multi-line categories
-            if current_skill_category and items:
-                jd.preferred_skill_categories.setdefault(
-                    current_skill_category,
-                    set()
-                ).update(items)
-
-        elif current_section == "responsibilities":
-            jd.responsibilities.update(items)
-
-    return jd
-
 
 # ============================================================
 # MATCHING
