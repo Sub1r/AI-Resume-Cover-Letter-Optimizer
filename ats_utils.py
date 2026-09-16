@@ -40,6 +40,11 @@ from ats.certification_scoring import score_certifications
 
 from ats.soft_skills import extract_soft_skills
 
+from ats.skill_matching import (
+    match_skills,
+    match_skill_categories,
+)
+
 from ats.soft_skill_scoring import (
     match_soft_skills,
     score_soft_skills,
@@ -262,53 +267,6 @@ def legacy_parse_resume(resume_text: str) -> Resume:
                 resume.sections[current_section or "raw"] += line + "\n"
 
     return resume
-
-# ============================================================
-# MATCHING
-# ============================================================
-
-def match_skills(resume_skills, required_skills):
-
-    matched = resume_skills & required_skills
-    missing = required_skills - resume_skills
-
-    return SkillMatch(
-        matched=matched,
-        missing=missing,
-        score=0.0
-    )
-
-def match_skill_categories(
-    resume_categories: dict[str, set[str]],
-    job_categories: dict[str, set[str]],
-) -> dict[str, CategoryMatch]:
-    """
-    Match resume skills against job skills by category.
-    """
-
-    matches: dict[str, CategoryMatch] = {}
-
-    for category, required_skills in job_categories.items():
-
-        candidate_skills = resume_categories.get(category, set())
-
-        matched = candidate_skills & required_skills
-        missing = required_skills - candidate_skills
-
-        if required_skills:
-            score = (len(matched) / len(required_skills)) * 100
-        else:
-            score = 100.0
-
-        matches[category] = CategoryMatch(
-            category=category,
-            matched=matched,
-            missing=missing,
-            score=round(score, 1),
-        )
-
-    return matches
-
 
 # ============================================================
 # SCORING
