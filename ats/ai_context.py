@@ -44,15 +44,21 @@ def build_ai_context(
 
     lines.append("Education:")
     if ats_result.resume and ats_result.resume.education:
+        education_lines = []
         for education in ats_result.resume.education:
             degree = education.degree.strip()
             field = education.field.strip()
             if degree and field:
-                lines.append(f"- {degree} in {field}")
+                education_lines.append(f"- {degree} in {field}")
             elif degree:
-                lines.append(f"- {degree}")
-            else:
-                lines.append(f"- {field}")
+                education_lines.append(f"- {degree}")
+            elif field:
+                education_lines.append(f"- {field}")
+            # Both blank — skip this entry; it carries no meaningful content.
+        if education_lines:
+            lines.extend(education_lines)
+        else:
+            lines.append("- None")
     else:
         lines.append("- None")
     lines.append("")
