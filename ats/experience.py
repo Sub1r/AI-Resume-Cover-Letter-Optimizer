@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import re
 
 from ats.models import Experience
@@ -8,19 +9,33 @@ from ats.models import Experience
 def extract_required_years(job_description: str) -> int | None:
     """
     Extract the minimum required years of experience from a job description.
+
+    For a range such as "1–3 years" or "1-3 years", the lower bound (1) is
+    returned as the required threshold.  A plain "3+ years" or "3 years"
+    also returns 3.
     """
 
-    patterns = [
+    # Normalise en-dash / em-dash to ASCII hyphen so a single set of
+    # patterns can handle all common typographic variants.
+    text = job_description.lower().replace("\u2013", "-").replace("\u2014", "-")
+
+    # Range pattern: "1-3 years" → capture the lower bound (group 1).
+    range_pattern = r"(\d+)\s*-\s*\d+\s+years"
+
+    # Plain patterns: "3+ years", "minimum 3 years", "at least 3 years".
+    plain_patterns = [
         r"(\d+)\+?\s+years",
         r"minimum\s+(\d+)\s+years",
         r"at least\s+(\d+)\s+years",
     ]
 
-    text = job_description.lower()
+    # Try range first so "1-3 years" returns 1 rather than 3.
+    match = re.search(range_pattern, text)
+    if match:
+        return int(match.group(1))
 
-    for pattern in patterns:
+    for pattern in plain_patterns:
         match = re.search(pattern, text)
-
         if match:
             return int(match.group(1))
 
@@ -174,7 +189,7 @@ def calculate_experience_years(
             start = int(experience.start_date)
 
             if experience.end_date.lower() == "present":
-                end = 2026
+                end = datetime.date.today().year
             else:
                 end = int(experience.end_date)
 

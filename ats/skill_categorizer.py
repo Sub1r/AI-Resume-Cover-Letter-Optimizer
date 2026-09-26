@@ -50,7 +50,6 @@ SKILL_TO_CATEGORY = {
 
     # Tools
     "linux": "tools",
-    "git": "tools",
 
     # Web
     "javascript": "programming languages",
