@@ -135,6 +135,31 @@ def test_prompt_reinforces_ats_authority():
 
 
 # ---------------------------------------------------------------------------
+# Match Reasoning Boundary
+# ---------------------------------------------------------------------------
+
+def test_prompt_forbids_inventing_match_reasoning():
+    prompt = _build_prompt()
+    assert "do not invent or speculate about why the ats matched or missed" in prompt.lower()
+
+
+def test_prompt_missing_keyword_does_not_establish_why_missed():
+    prompt = _build_prompt()
+    assert "missing ats keyword does not establish why it was missed" in prompt.lower()
+
+
+def test_prompt_forbids_claiming_resume_mentions_skill_without_support():
+    prompt = _build_prompt()
+    assert "do not claim that the resume does or does not mention a skill unless" in prompt.lower()
+    assert "directly supported by the resume text" in prompt.lower()
+
+
+def test_prompt_report_mismatch_factually_without_inventing_reason():
+    prompt = _build_prompt()
+    assert "report the mismatch factually without inventing a reason" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
 # Interview question boundary
 # ---------------------------------------------------------------------------
 

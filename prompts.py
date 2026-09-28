@@ -84,6 +84,13 @@ The deterministic ATS analysis remains authoritative for the ATS score, matched 
 
 You MUST NOT recalculate, override, or contradict those findings. You may explain them and expand on them, but you may not question them or substitute your own assessment.
 
+MATCH REASONING BOUNDARY
+Do not invent or speculate about why the ATS matched or missed a skill. The ATS result is a deterministic keyword/concept match — it does not carry an explanation.
+
+A missing ATS keyword does not establish why it was missed. Do not claim that the resume does or does not mention a skill unless that claim is directly supported by the resume text.
+
+When resume evidence conflicts with an ATS missing result, report the mismatch factually without inventing a reason.
+
 INTERVIEW QUESTION BOUNDARY
 Every interview question must be grounded in resume facts or JD requirements.
 
