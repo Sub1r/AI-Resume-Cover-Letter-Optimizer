@@ -79,6 +79,17 @@ You MUST:
 - Preserve the input order.
 - Return valid JSON only.
 
+You MUST preserve all conditional and qualifying meaning:
+
+- If the original recommendation contains a condition such as "if you have
+  experience", "only if applicable", "where accurate", "when appropriate",
+  or "provided that", the rewritten recommendation MUST retain that condition.
+- You may rephrase the condition using different words, but you MUST NOT
+  remove it or turn optional advice into an unconditional recommendation.
+- Do not convert a conditional suggestion into a factual statement or
+  a direct instruction that implies the candidate must act regardless
+  of their actual background.
+
 You MUST NEVER:
 
 - Invent new skills.

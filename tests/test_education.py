@@ -37,6 +37,11 @@ def test_empty_education():
     assert education == []
 
 def test_extract_education_degree_and_field_same_line():
+    """
+    When degree and field are combined on one line (e.g. "Bachelor of Science
+    in Computer Science"), the line is classified as a degree only.
+    field must be empty — not a copy of the degree string.
+    """
 
     resume = """
     Education
@@ -62,10 +67,60 @@ def test_extract_education_degree_and_field_same_line():
         == "University of Texas"
     )
 
-    assert (
-        education[0].field
-        == "Bachelor of Science in Computer Science"
-    )
+    # field must be empty — the degree line must not be duplicated here
+    assert education[0].field == ""
+
+
+def test_extract_education_separate_field_line():
+    """
+    When the field of study appears on its own line (separate from the degree
+    line), it must still be captured correctly in the field attribute.
+    """
+
+    resume = """
+    Education
+
+    Bachelor of Technology
+
+    Computer Science
+
+    ABC University
+    """
+
+    education = extract_education(resume)
+
+    assert len(education) == 1
+    assert education[0].degree == "Bachelor of Technology"
+    assert education[0].field == "Computer Science"
+    assert education[0].institution == "ABC University"
+
+
+def test_extract_education_real_sample_shape():
+    """
+    Regression test for the exact shape from the smoke-test resume:
+      Bachelor of Science in Computer Science
+      University of Texas
+      2024
+    degree and field must not be identical strings.
+    """
+
+    resume = """
+    Education
+
+    Bachelor of Science in Computer Science
+    University of Texas
+    2024
+    """
+
+    education = extract_education(resume)
+
+    assert len(education) == 1
+    assert education[0].degree == "Bachelor of Science in Computer Science"
+    assert education[0].institution == "University of Texas"
+    # field is blank — the degree line must not be duplicated
+    assert education[0].field == ""
+    # Confirm the defect is absent: degree and field must not be the same string
+    assert education[0].degree != education[0].field
 
 
 def test_extract_education_does_not_duplicate_education_like_later_content():

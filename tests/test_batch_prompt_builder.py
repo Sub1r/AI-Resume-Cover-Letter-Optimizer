@@ -44,3 +44,30 @@ def test_build_batch_rewrite_prompt():
 
     assert "Return ONLY JSON." in prompt
     assert "Never invent facts." in prompt
+
+
+def test_batch_prompt_contains_conditional_preservation_instruction():
+    """The prompt must explicitly instruct the model to preserve conditional
+    and qualifying language from the original recommendation."""
+
+    request = BatchRewriteRequest(
+        category="Skills",
+        rewrite_goal="Professional",
+        items=[
+            BatchRewriteItem(
+                id=1,
+                title="Missing Technical Skills",
+                issue="Python is missing from the resume.",
+                recommendation="Add Python if you have experience with it.",
+            ),
+        ],
+    )
+
+    prompt = build_batch_rewrite_prompt(request)
+
+    # The prompt must tell the model not to drop conditional/qualifying phrases.
+    assert "conditional" in prompt.lower() or "qualifying" in prompt.lower()
+    # Specifically, "only if applicable" or equivalent wording must appear.
+    assert "if applicable" in prompt or "only if" in prompt
+    # The prompt must prohibit converting optional advice into unconditional.
+    assert "unconditional" in prompt.lower() or "optional" in prompt.lower()

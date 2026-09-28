@@ -117,7 +117,12 @@ def extract_education(
         if is_institution:
             current_institution = line
 
-        if is_field:
+        # Only treat a line as a standalone field if it was not already
+        # classified as a degree.  A combined line such as
+        # "Bachelor of Science in Computer Science" matches both the degree
+        # and field keyword lists; in that case the degree classification
+        # takes precedence and the field is left blank.
+        if is_field and not is_degree:
             current_field = line
 
     save_current_education()

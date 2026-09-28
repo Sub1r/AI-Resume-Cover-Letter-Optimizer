@@ -14,7 +14,11 @@ class OllamaProvider(AIProvider):
         self,
         request: RewriteRequest,
     ) -> RewriteResult:
-        prompt = build_rewrite_prompt(request)
+        prompt = (
+            request.original_text
+            if request.raw_prompt
+            else build_rewrite_prompt(request)
+        )
 
         try:
             rewritten_text = get_ai_response(prompt)

@@ -11,6 +11,8 @@ from ats.rewrite.fake_batch_provider import (
     FakeBatchProvider,
 )
 
+from ats.rewrite.ai_provider import AIProvider
+from ats.rewrite.rewrite_models import RewriteRequest, RewriteResult
 from ats.rewrite.rewrite_styles import RewriteStyle
 
 def test_batch_rewrite_engine_success():
@@ -67,3 +69,174 @@ def test_batch_rewrite_engine_uses_selected_style():
     )
 
     assert engine.rewrite_style == RewriteStyle.FRIENDLY
+
+
+# ---------------------------------------------------------------------------
+# Malformed-response fallback (TESTS B)
+# ---------------------------------------------------------------------------
+
+class _FixedResponseProvider(AIProvider):
+    """Test double: always returns a fixed rewritten_text string."""
+
+    def __init__(self, text: str):
+        self._text = text
+
+    def rewrite(self, request: RewriteRequest) -> RewriteResult:
+        return RewriteResult(
+            success=True,
+            original_text=request.original_text,
+            rewritten_text=self._text,
+            warnings=[],
+            notes=[],
+            error_message=None,
+        )
+
+
+def _single_improvement_report() -> ImprovementReport:
+    return ImprovementReport(
+        improvements=[
+            Improvement(
+                category="Skills",
+                title="Missing Python",
+                issue="Python missing",
+                recommendation="Add Python.",
+                priority="High",
+            ),
+        ]
+    )
+
+
+def test_batch_engine_falls_back_on_dict_response():
+    """Provider returns a JSON object instead of array — original recommendations preserved."""
+    provider = _FixedResponseProvider('{"id": 1, "rewritten": "New text."}')
+    engine = BatchRewriteEngine(provider)
+
+    result = engine.rewrite_report(_single_improvement_report())
+
+    assert len(result.improvements) == 1
+    assert result.improvements[0].recommendation == "Add Python."
+
+
+def test_batch_engine_falls_back_on_plain_string_response():
+    """Provider returns non-JSON text — original recommendations preserved."""
+    provider = _FixedResponseProvider("just some plain text")
+    engine = BatchRewriteEngine(provider)
+
+    result = engine.rewrite_report(_single_improvement_report())
+
+    assert len(result.improvements) == 1
+    assert result.improvements[0].recommendation == "Add Python."
+
+
+# ---------------------------------------------------------------------------
+# raw_prompt contract test (TEST D)
+# ---------------------------------------------------------------------------
+
+class _CapturingProvider(AIProvider):
+    """Records every RewriteRequest it receives."""
+
+    def __init__(self):
+        self.received: list[RewriteRequest] = []
+
+    def rewrite(self, request: RewriteRequest) -> RewriteResult:
+        self.received.append(request)
+        # Return a valid batch response so the engine doesn't short-circuit.
+        return RewriteResult(
+            success=True,
+            original_text=request.original_text,
+            rewritten_text='[{"id": 1, "rewritten": "Captured."}]',
+            warnings=[],
+            notes=[],
+            error_message=None,
+        )
+
+
+def test_batch_engine_sets_raw_prompt_on_request():
+    """BatchRewriteEngine must set raw_prompt=True on the RewriteRequest it sends."""
+    provider = _CapturingProvider()
+    engine = BatchRewriteEngine(provider)
+
+    engine.rewrite_report(_single_improvement_report())
+
+    assert len(provider.received) == 1
+    assert provider.received[0].raw_prompt is True
+
+
+# ---------------------------------------------------------------------------
+# Conditional-preservation fallback tests
+# ---------------------------------------------------------------------------
+
+def _conditional_report() -> ImprovementReport:
+    """A report whose recommendation contains a load-bearing conditional phrase."""
+    return ImprovementReport(
+        improvements=[
+            Improvement(
+                category="Skills",
+                title="Missing Technical Skills",
+                issue="Ci/Cd, Django, Sql, and Unit Testing are missing.",
+                recommendation=(
+                    "Add these skills if you have practical experience using them."
+                ),
+                priority="High",
+            ),
+        ]
+    )
+
+
+def test_batch_engine_preserves_original_when_rewrite_drops_conditional():
+    """When the original has a conditional phrase and the rewrite has none,
+    the engine must fall back to the original recommendation."""
+    provider = _FixedResponseProvider(
+        '[{"id": 1, "rewritten": "Add Ci/Cd, Django, Sql, and Unit Testing to your resume."}]'
+    )
+    engine = BatchRewriteEngine(provider)
+
+    result = engine.rewrite_report(_conditional_report())
+
+    assert len(result.improvements) == 1
+    assert result.improvements[0].recommendation == (
+        "Add these skills if you have practical experience using them."
+    )
+
+
+def test_batch_engine_uses_rewrite_when_conditional_is_preserved():
+    """When the original has a conditional phrase and the rewrite also contains
+    a conditional phrase, the rewrite should be used."""
+    provider = _FixedResponseProvider(
+        '[{"id": 1, "rewritten": "Add Ci/Cd, Django, Sql, and Unit Testing only if applicable to your background."}]'
+    )
+    engine = BatchRewriteEngine(provider)
+
+    result = engine.rewrite_report(_conditional_report())
+
+    assert len(result.improvements) == 1
+    assert result.improvements[0].recommendation == (
+        "Add Ci/Cd, Django, Sql, and Unit Testing only if applicable to your background."
+    )
+
+
+def test_batch_engine_uses_rewrite_for_unconditional_original():
+    """When the original recommendation has no conditional phrase, the rewrite
+    should always be used regardless of its phrasing."""
+    unconditional_report = ImprovementReport(
+        improvements=[
+            Improvement(
+                category="Skills",
+                title="Missing Python",
+                issue="Python missing",
+                recommendation="Add Python to your skills section.",
+                priority="High",
+            ),
+        ]
+    )
+    provider = _FixedResponseProvider(
+        '[{"id": 1, "rewritten": "Include Python in your technical skills section."}]'
+    )
+    engine = BatchRewriteEngine(provider)
+
+    result = engine.rewrite_report(unconditional_report)
+
+    assert len(result.improvements) == 1
+    assert result.improvements[0].recommendation == (
+        "Include Python in your technical skills section."
+    )
