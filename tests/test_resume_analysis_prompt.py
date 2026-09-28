@@ -166,3 +166,104 @@ def test_prompt_lists_prohibited_failure_categories():
     assert "Invented deployment or cloud experience" in prompt
     assert "Invented testing or framework usage" in prompt
     assert "Invented team or collaboration details" in prompt
+
+
+# ---------------------------------------------------------------------------
+# Missing skill ≠ absence of experience
+# ---------------------------------------------------------------------------
+
+def test_prompt_distinguishes_missing_skill_from_absence_of_experience():
+    prompt = _build_prompt()
+    assert "missing skill" in prompt.lower()
+    assert "does not by itself mean the candidate lacks experience" in prompt.lower()
+
+
+def test_prompt_requires_resume_cross_check_for_missing_skills():
+    prompt = _build_prompt()
+    assert "check the resume for explicit supporting evidence" in prompt.lower()
+
+
+def test_prompt_requires_evidence_no_evidence_distinction():
+    prompt = _build_prompt()
+    assert "if evidence exists" in prompt.lower()
+    assert "if no evidence exists" in prompt.lower()
+
+
+def test_prompt_forbids_inferring_from_related_technologies():
+    prompt = _build_prompt()
+    assert "never infer presence or absence solely from related technologies" in prompt.lower()
+
+
+def test_prompt_forbids_inferring_from_certifications():
+    prompt = _build_prompt()
+    assert "never infer presence or absence solely from" in prompt.lower()
+    assert "certifications" in prompt.lower()
+
+
+def test_prompt_forbids_inferring_from_jd():
+    prompt = _build_prompt()
+    assert "never infer presence or absence solely from" in prompt.lower()
+    assert "jd" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# Missing Skills section strengthened
+# ---------------------------------------------------------------------------
+
+def test_prompt_missing_skills_section_requires_resume_check():
+    prompt = _build_prompt()
+    assert "check the resume for explicit evidence" in prompt.lower()
+
+
+def test_prompt_missing_skills_section_acknowledges_resume_evidence():
+    prompt = _build_prompt()
+    assert "candidate has relevant experience but the ats keyword was not matched" in prompt.lower()
+
+
+def test_prompt_missing_skills_section_forbids_stating_lacks_skill_when_evidence_exists():
+    prompt = _build_prompt()
+    assert "do not state the candidate lacks the skill when resume evidence exists" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# Interview question boundary: certification ≠ hands-on
+# ---------------------------------------------------------------------------
+
+def test_prompt_interview_certification_not_hands_on():
+    prompt = _build_prompt()
+    assert "certification is evidence of the certification" in prompt.lower()
+    assert "not automatically evidence of hands-on" in prompt.lower()
+
+
+def test_prompt_interview_certification_not_deployment_experience():
+    prompt = _build_prompt()
+    assert "deployment" in prompt.lower()
+    assert "production experience" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# Interview question boundary: related tech ≠ direct experience
+# ---------------------------------------------------------------------------
+
+def test_prompt_interview_related_tech_not_direct_experience():
+    prompt = _build_prompt()
+    assert "related technology is not evidence of direct experience" in prompt.lower()
+
+
+def test_prompt_interview_forbids_converting_related_to_direct():
+    prompt = _build_prompt()
+    assert "do not convert related experience into claimed direct experience" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# Existing ATS authority rules remain present
+# ---------------------------------------------------------------------------
+
+def test_prompt_ats_authority_still_enforced():
+    prompt = _build_prompt()
+    assert "recalculate, override, or contradict" in prompt.lower()
+    assert "authoritative source for" in prompt.lower()
+    assert "ats score" in prompt.lower()
+    assert "matched skills" in prompt.lower()
+    assert "missing skills" in prompt.lower()
+    assert "resume improvement plan" in prompt.lower()

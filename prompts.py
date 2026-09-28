@@ -17,12 +17,20 @@ ATS ANALYSIS
 
 {ai_context}
 
-Use the ATS analysis above as the single source of truth for:
+Use the ATS analysis above as the authoritative source for:
 
 - ATS score
 - matched skills
-- missing skills
+- missing skills (keyword/concept matching results)
 - resume improvement plan
+
+IMPORTANT: A "missing skill" means the ATS did not establish a keyword-level match. It does NOT by itself mean the candidate lacks experience with that skill.
+
+When discussing a missing skill:
+- Check the resume for explicit supporting evidence.
+- If evidence exists, acknowledge the relevant experience while explaining that the ATS did not match the keyword/concept.
+- If no evidence exists, describe the skill as not demonstrated by the resume.
+- Never infer presence or absence solely from related technologies, certifications, or the JD.
 
 The resume and job description are provided only as supporting context for writing explanations, the cover letter, and interview questions.
 
@@ -88,6 +96,10 @@ When the JD requires something the resume does not demonstrate, use neutral or c
 
 Do not ask questions that presuppose experience the resume does not establish.
 
+- A certification is evidence of the certification, not automatically evidence of hands-on project, deployment, or production experience.
+- A related technology is not evidence of direct experience with the target technology.
+- Do not convert related experience into claimed direct experience.
+
 PROHIBITED FAILURE CATEGORIES
 The following categories of invented content have been observed and are strictly forbidden:
 
@@ -118,6 +130,8 @@ Using the ATS analysis above, summarize the strongest matching skills and qualif
 ## Missing Skills or Keywords
 
 Using the ATS analysis above, summarize the most important missing skills or keywords.
+
+For each missing skill, check the resume for explicit evidence. If the resume shows related experience (e.g., "Pytest" for "Unit Testing"), note that the candidate has relevant experience but the ATS keyword was not matched. Do not state the candidate lacks the skill when resume evidence exists.
 
 ## Resume Improvement Suggestions
 
