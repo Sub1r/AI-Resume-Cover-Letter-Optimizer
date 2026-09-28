@@ -160,6 +160,51 @@ def test_prompt_report_mismatch_factually_without_inventing_reason():
 
 
 # ---------------------------------------------------------------------------
+# Exact Evidence Boundary
+# ---------------------------------------------------------------------------
+
+def test_prompt_exact_evidence_related_tech_not_different_tech():
+    prompt = _build_prompt()
+    assert "mentioning a related technology does not establish experience with a different technology" in prompt.lower()
+
+
+def test_prompt_exact_evidence_jd_requirement_not_candidate_experience():
+    prompt = _build_prompt()
+    assert "a required jd skill is not evidence of candidate experience" in prompt.lower()
+
+
+def test_prompt_exact_evidence_no_conversion_of_broader_concept():
+    prompt = _build_prompt()
+    assert "broader or related concept must not be converted into a specific claimed technology" in prompt.lower()
+
+
+def test_prompt_exact_evidence_examples_present():
+    prompt = _build_prompt()
+    assert "pytest can support explicit unit-testing evidence" in prompt.lower()
+    assert "postgresql does not by itself establish sql experience" in prompt.lower()
+    assert "git/github does not establish ci/cd" in prompt.lower()
+    assert "docker does not establish aws" in prompt.lower()
+    assert "django requirement in the jd does not establish django experience" in prompt.lower()
+
+
+def test_prompt_exact_evidence_neutral_language_when_insufficient():
+    prompt = _build_prompt()
+    assert "the resume does not explicitly establish" in prompt.lower()
+    assert "the jd requires x, but the resume does not demonstrate it" in prompt.lower()
+    assert "the ats marked x as missing, although the resume contains related evidence for y" in prompt.lower()
+
+
+def test_prompt_exact_evidence_no_first_person_claims_from_related():
+    prompt = _build_prompt()
+    assert "never turn related evidence into a first-person claim" in prompt.lower()
+
+
+def test_prompt_exact_evidence_no_invented_implementation_details():
+    prompt = _build_prompt()
+    assert "never invent implementation details to make a candidate appear to meet a requirement" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
 # Interview question boundary
 # ---------------------------------------------------------------------------
 
@@ -292,3 +337,21 @@ def test_prompt_ats_authority_still_enforced():
     assert "matched skills" in prompt.lower()
     assert "missing skills" in prompt.lower()
     assert "resume improvement plan" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# ATS Score Explanation tightened
+# ---------------------------------------------------------------------------
+
+def test_prompt_ats_score_explanation_no_speculation_on_contribution():
+    prompt = _build_prompt()
+    assert "must not speculate about individual skill contribution to the score" in prompt.lower()
+    assert "unless the deterministic analysis explicitly provides that contribution" in prompt.lower()
+
+
+def test_prompt_ats_score_explanation_may_report_deterministic_fields():
+    prompt = _build_prompt()
+    assert "may report the deterministic ats score" in prompt.lower()
+    assert "matched skills" in prompt.lower()
+    assert "missing skills" in prompt.lower()
+    assert "supplied ats findings" in prompt.lower()

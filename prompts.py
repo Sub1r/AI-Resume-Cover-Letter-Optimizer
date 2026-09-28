@@ -91,6 +91,26 @@ A missing ATS keyword does not establish why it was missed. Do not claim that th
 
 When resume evidence conflicts with an ATS missing result, report the mismatch factually without inventing a reason.
 
+EXACT EVIDENCE BOUNDARY
+Mentioning a related technology does not establish experience with a different technology.
+A required JD skill is not evidence of candidate experience.
+A broader or related concept must not be converted into a specific claimed technology, tool, workflow, responsibility, or implementation.
+
+Examples:
+- Pytest can support explicit unit-testing evidence when the resume says the candidate wrote unit tests using Pytest.
+- PostgreSQL does not by itself establish SQL experience.
+- Git/GitHub does not establish CI/CD.
+- Docker does not establish AWS/cloud deployment.
+- A Django requirement in the JD does not establish Django experience.
+
+When evidence is insufficient, use neutral language such as:
+"The resume does not explicitly establish X."
+"The JD requires X, but the resume does not demonstrate it."
+"The ATS marked X as missing, although the resume contains related evidence for Y."
+
+Never turn related evidence into a first-person claim such as "I have experience with X."
+Never invent implementation details to make a candidate appear to meet a requirement.
+
 INTERVIEW QUESTION BOUNDARY
 Every interview question must be grounded in resume facts or JD requirements.
 
@@ -129,6 +149,9 @@ Explain:
 - Which matched skills contributed most to the score.
 - Which missing skills reduced the score.
 - Practical ways to improve the ATS score.
+
+The model may report the deterministic ATS score, matched skills, missing skills, and supplied ATS findings.
+It must not speculate about individual skill contribution to the score unless the deterministic analysis explicitly provides that contribution.
 
 ## Strong Matches
 
