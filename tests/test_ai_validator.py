@@ -1124,6 +1124,171 @@ def test_rule_6_ignores_blank_and_non_string_sections(
         assert result.is_valid is True
 
 
+@pytest.mark.parametrize(
+    "guidance",
+    [
+        # FALSE POSITIVE REGRESSION, verbatim from a real OpenRouter
+        # response.  This used to raise three unverified_technology
+        # findings - one each for ci/cd, django and sql.
+        "Providing specific examples of experience with missing skills, "
+        "such as ci/cd, django, and sql.",
+        "Provide specific examples of experience with missing skills, "
+        "such as CI/CD, Django, and SQL.",
+        "Consider adding CI/CD if you have practical experience.",
+        "Add Django experience if you have it.",
+        "Highlight your Django experience if applicable.",
+        'Add this only if applicable (e.g., "Implemented CI/CD '
+        'pipelines").',
+        'Add the missing keywords to the resume only if you truly have '
+        'hands-on experience (e.g., "Implemented CI/CD pipelines with '
+        'GitHub Actions" or "Developed Django applications").',
+    ],
+)
+def test_guidance_about_unsupported_technologies_is_not_a_claim(
+    guidance, ats_result, resume_text
+):
+    """
+    Advice about skills the candidate does not have is not an assertion
+    that they do.  Rule 3 must read it as guidance.
+    """
+    for section in (SECTION_ATS_SCORE, SECTION_COVER_LETTER):
+        result = validate_ai_sections(
+            {section: guidance}, ats_result, resume_text
+        )
+
+        technology = [
+            f for f in result.findings
+            if f.reason == REASON_UNVERIFIED_TECHNOLOGY
+        ]
+
+        assert technology == [], guidance
+
+
+def test_guidance_listing_many_skills_produces_no_duplicate_findings(
+    ats_result, resume_text
+):
+    """
+    One guidance sentence naming three unsupported skills must not be
+    reported once per skill.  The duplicate findings were the visible
+    symptom of the false positive.
+    """
+    guidance = (
+        "Providing specific examples of experience with missing skills, "
+        "such as ci/cd, django, and sql."
+    )
+
+    for section in (SECTION_ATS_SCORE, SECTION_COVER_LETTER):
+        result = validate_ai_sections(
+            {section: guidance}, ats_result, resume_text
+        )
+
+        assert result.findings == (), section
+
+
+@pytest.mark.parametrize(
+    "claim,expected_count",
+    [
+        ("I have experience with Django.", 1),
+        ("I used CI/CD pipelines with GitHub Actions.", 1),
+        ("I developed applications using Django.", 1),
+        # Two unsupported technologies in one assertion are still two
+        # findings; only guidance is deduplicated.
+        (
+            "You have strong experience with AWS and built production "
+            "services on Kubernetes.",
+            2,
+        ),
+    ],
+)
+def test_genuine_experiential_claims_are_still_reported(
+    claim, expected_count, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: claim}, ats_result, resume_text
+    )
+
+    technology = [
+        f for f in result.findings
+        if f.reason == REASON_UNVERIFIED_TECHNOLOGY
+    ]
+
+    assert len(technology) == expected_count
+    assert all(f.section == SECTION_COVER_LETTER for f in technology)
+
+
+def test_ats_score_explanation_assertions_are_still_detected(
+    ats_result, resume_text
+):
+    """
+    The guidance fix must not become a blanket exemption for the ATS
+    Score Explanation section: an unsupported assertion there is still
+    a finding.
+    """
+    sections = {
+        SECTION_ATS_SCORE: "You have strong experience with AWS and Django."
+    }
+
+    result = validate_ai_sections(sections, ats_result, resume_text)
+
+    technology = [
+        f for f in result.findings
+        if f.reason == REASON_UNVERIFIED_TECHNOLOGY
+    ]
+
+    assert len(technology) == 2
+    assert {f.section for f in technology} == {SECTION_ATS_SCORE}
+
+
+def test_assertion_and_guidance_in_one_sentence_report_only_the_assertion(
+    ats_result, resume_text
+):
+    """
+    _assertion_text() keeps the text BEFORE the first guidance marker, so
+    a sentence that asserts and then advises is judged on the assertion.
+    """
+    sections = {
+        SECTION_ATS_SCORE: (
+            "You have strong experience with AWS. Consider adding "
+            "Kubernetes and Django if you have relevant experience."
+        )
+    }
+
+    result = validate_ai_sections(sections, ats_result, resume_text)
+
+    technology = [
+        f for f in result.findings
+        if f.reason == REASON_UNVERIFIED_TECHNOLOGY
+    ]
+
+    assert len(technology) == 1
+    assert "AWS" in technology[0].evidence
+    assert "Kubernetes" not in technology[0].evidence
+    assert "Django" not in technology[0].evidence
+
+
+def test_rule_3_does_not_mutate_sections(ats_result, resume_text):
+    sections = {SECTION_COVER_LETTER: "I have experience with Django."}
+    before = dict(sections)
+
+    validate_ai_sections(sections, ats_result, resume_text)
+
+    assert sections == before
+
+
+def test_rule_3_is_deterministic(ats_result, resume_text):
+    sections = {
+        SECTION_ATS_SCORE: (
+            "Providing specific examples of experience with missing skills, "
+            "such as ci/cd, django, and sql."
+        )
+    }
+
+    first = validate_ai_sections(sections, ats_result, resume_text)
+    second = validate_ai_sections(sections, ats_result, resume_text)
+
+    assert first == second
+
+
 # ---------------------------------------------------------------------------
 # VERSION 1 scope - responsibility/collaboration is deliberately absent
 # ---------------------------------------------------------------------------

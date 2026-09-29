@@ -166,6 +166,151 @@ def _experiential_resume_text(resume_text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Shared: telling an assertion from advice
+# ---------------------------------------------------------------------------
+#
+# Rules 3 and 6 both match claim wording, so both need the same test for
+# "is this text asserting something, or is it telling the candidate to
+# do something?".  Advice, conditional framing, and quoted examples all
+# describe experience hypothetically and must never be reported as
+# claims the candidate is making.
+#
+# Real Groq and real OpenRouter output are full of this shape:
+#
+#   * "Add the missing keywords to the resume only if you truly have
+#      hands-on experience (e.g., "Implemented CI/CD pipelines with
+#      GitHub Actions" or "Developed Django applications")."
+#   * "Provide specific examples of experience with missing skills, such
+#      as ci/cd, django, and sql."
+#   * 'Add this only if applicable (e.g., "Implemented CI/CD
+#      pipelines").'
+#
+# The match POSITION is what makes this work.  Everything from the
+# marker onwards is advice or an illustrative example, so only the text
+# BEFORE the first marker is treated as an assertion.  That is why an
+# unhedged cover-letter sentence such as "Deployed applications to AWS"
+# stays detectable while the guidance that quotes the same claim does
+# not.
+
+# Advice, conditional framing, and example introducers.  Safe for every
+# section, including prose that reads as an assertion, so rule 3 uses
+# this set.
+_GUIDANCE_MARKER = re.compile(
+    # Conditional and hypothetical framing.
+    r"\bonly\s+if\b"
+    r"|\bif\s+you\b"
+    r"|\bif\s+applicable\b"
+    r"|\bwhen\s+applicable\b"
+    r"|\beager\s+to\b"
+    r"|\bplans?\s+to\b"
+    r"|\bhope[sd]?\s+to\b"
+    r"|\blooking\s+to\b"
+    r"|\baim(?:ing|s)?\s+to\b"
+    r"|\bnext\s+role\b"
+    r"|\bin\s+the\s+future\b"
+    # Instruction verbs.
+    r"|\bconsider\b"
+    r"|\badd\b"
+    r"|\badding\b"
+    r"|\binclude\b"
+    r"|\bincluding\b"
+    r"|\binsert\b"
+    r"|\bhighlight\b"
+    r"|\bmention\b"
+    r"|\bmentions\b"
+    r"|\bstrengthen\b"
+    r"|\bemphasiz[ei]\b"
+    r"|\breword\b"
+    r"|\brewrite\b"
+    r"|\breplace\b"
+    r"|\bquantify\b"
+    r"|\bnote\s+the\b"
+    r"|\bkeep\s+in\s+mind\b"
+    # Introduction of a quoted or illustrative example.
+    r"|\be\.g\."
+    r"|\bfor\s+example\b"
+    r"|\bsuch\s+as\b"
+    r"|\bexamples?\s+of\b"
+)
+
+# Second-person question framing.  Rule 3 never runs on the interview
+# section, so these are only needed by rule 6, which does.  They are
+# deliberately kept out of _GUIDANCE_MARKER: "You have strong experience
+# with AWS" is an assertion, and "you have" must not be read as advice.
+_QUESTION_MARKER = re.compile(
+    r"\bhave\s+you\b"
+    r"|\bhas\s+you\b"
+    r"|\bdo\s+you\b"
+    r"|\bdid\s+you\b"
+    r"|\bare\s+you\b"
+    r"|\bcan\s+you\b"
+    r"|\bcould\s+you\b"
+    r"|\bwould\s+you\b"
+    r"|\byou\s+would\b"
+    r"|\byou\s+could\b"
+    r"|\byou\s+should\b"
+    r"|\byou\s+may\b"
+    r"|\byou\s+might\b"
+    r"|\byou\s+have\b"
+    r"|\bhow\s+would\s+you\b"
+    r"|\bhow\s+did\s+you\b"
+    r"|\bhow\s+do\s+you\b"
+    r"|\bhow\s+you\b"
+    r"|\bwhat\s+would\s+you\b"
+    r"|\bwhat\s+did\s+you\b"
+    r"|\bwhat\s+approach\b"
+    r"|\bwhat\s+strategies\b"
+    r"|\bwhat\s+tools\b"
+    r"|\bwhy\s+did\s+you\b"
+    r"|\bwalk\s+(?:us|me)\s+through\b"
+    r"|\btell\s+(?:us|me)\b"
+    r"|\bdescribe\b"
+    r"|\bexplain\b"
+    r"|\belaborate\b"
+    r"|\bin\s+your\b"
+    r"|\byour\s+experience\b"
+    r"|\byour\s+approach\b"
+)
+
+_GUIDANCE_AND_QUESTION_MARKER = re.compile(
+    "|".join(
+        pattern
+        for pattern in (
+            _GUIDANCE_MARKER.pattern,
+            _QUESTION_MARKER.pattern,
+        )
+    )
+)
+
+# A unit that ends in a question mark is a question even when trailing
+# markdown or a closing quote follows it.  normalize_text() deletes "?",
+# so the original sentence is used for this test.
+_TRAILING_QUESTION = re.compile(r"\?[\"'”’*_`\s]*$")
+
+
+def _assertion_text(
+    sentence: str,
+    text: str,
+    markers: re.Pattern = _GUIDANCE_AND_QUESTION_MARKER,
+) -> str:
+    """
+    Return the part of *text* that asserts rather than advises.
+
+    Returns an empty string when the whole unit is a question or when
+    the unit opens with advice, in which case it makes no claim at all.
+    """
+    if _TRAILING_QUESTION.search(sentence):
+        return ""
+
+    marker = markers.search(text)
+
+    if marker is None:
+        return text
+
+    return text[:marker.start()]
+
+
+# ---------------------------------------------------------------------------
 # Rule 1 / 2 - ATS score integrity and contribution speculation
 # ---------------------------------------------------------------------------
 
@@ -537,10 +682,28 @@ def _check_technology_claims(
     normalized: str,
     supported_technologies: set[str],
 ) -> list[ValidationFinding]:
+    """
+    Report unsupported technologies that the AI asserts the candidate has
+    used.
+
+    Only the asserting part of the sentence is examined.  Advice about
+    skills the candidate may want to add is not a claim about their
+    experience, so it is never reported - see _assertion_text().
+
+    One finding is raised per unsupported technology, but only for
+    assertions: a single piece of guidance that lists several missing
+    skills produces nothing, while one assertion naming two unsupported
+    technologies still produces two findings.
+    """
+    assertion = _assertion_text(sentence, normalized, _GUIDANCE_MARKER)
+
+    if not assertion.strip():
+        return []
+
     findings: list[ValidationFinding] = []
     reported: set[str] = set()
 
-    for technology in _mentioned_technologies(normalized):
+    for technology in _mentioned_technologies(assertion):
         if technology in supported_technologies:
             continue
 
@@ -747,91 +910,6 @@ def _check_interview_presupposition(
 # bullet would be read as one claim.
 _ACTION_PROXIMITY_WORDS = 5
 
-# A sentence that asks, advises, hypothesizes, or introduces a quoted
-# example is not a claim about the candidate.
-#
-# The match position matters: everything from the marker onwards is
-# advice or an illustrative example, so only the text BEFORE the first
-# marker is treated as an assertion.  This is what keeps the real Groq
-# guidance sentences clean even when they quote an unsupported claim
-# verbatim - for example "Add the missing keywords to the resume only if
-# you truly have hands-on experience (e.g., "Implemented CI/CD pipelines
-# with GitHub Actions")" - while leaving an unhedged cover-letter
-# assertion such as "Deployed applications to AWS" detectable.
-_V2_GUIDANCE_MARKER = re.compile(
-    # Question framing.
-    r"\bhave\s+you\b"
-    r"|\bhas\s+you\b"
-    r"|\bdo\s+you\b"
-    r"|\bdid\s+you\b"
-    r"|\bare\s+you\b"
-    r"|\bcan\s+you\b"
-    r"|\bcould\s+you\b"
-    r"|\bwould\s+you\b"
-    r"|\byou\s+would\b"
-    r"|\byou\s+could\b"
-    r"|\byou\s+should\b"
-    r"|\byou\s+may\b"
-    r"|\byou\s+might\b"
-    r"|\byou\s+have\b"
-    r"|\bhow\s+would\s+you\b"
-    r"|\bhow\s+did\s+you\b"
-    r"|\bhow\s+do\s+you\b"
-    r"|\bhow\s+you\b"
-    r"|\bwhat\s+would\s+you\b"
-    r"|\bwhat\s+did\s+you\b"
-    r"|\bwhat\s+approach\b"
-    r"|\bwhat\s+strategies\b"
-    r"|\bwhat\s+tools\b"
-    r"|\bwhy\s+did\s+you\b"
-    r"|\bwalk\s+(?:us|me)\s+through\b"
-    r"|\btell\s+(?:us|me)\b"
-    r"|\bdescribe\b"
-    r"|\bexplain\b"
-    r"|\belaborate\b"
-    r"|\bin\s+your\b"
-    r"|\byour\s+experience\b"
-    r"|\byour\s+approach\b"
-    # Conditional and hypothetical framing.
-    r"|\bonly\s+if\b"
-    r"|\bif\s+you\b"
-    r"|\bif\s+applicable\b"
-    r"|\bwhen\s+applicable\b"
-    r"|\beager\s+to\b"
-    r"|\bplans?\s+to\b"
-    r"|\bhope[sd]?\s+to\b"
-    r"|\blooking\s+to\b"
-    r"|\baim(?:ing|s)?\s+to\b"
-    r"|\bnext\s+role\b"
-    r"|\bin\s+the\s+future\b"
-    # Advice, and the introduction of a quoted example.
-    r"|\bconsider\b"
-    r"|\be\.g\."
-    r"|\bfor\s+example\b"
-    r"|\bsuch\s+as\b"
-    r"|\badd\b"
-    r"|\badding\b"
-    r"|\binclude\b"
-    r"|\bincluding\b"
-    r"|\binsert\b"
-    r"|\bhighlight\b"
-    r"|\bmention\b"
-    r"|\bmentions\b"
-    r"|\bstrengthen\b"
-    r"|\bemphasiz[ei]\b"
-    r"|\breword\b"
-    r"|\brewrite\b"
-    r"|\breplace\b"
-    r"|\bquantify\b"
-    r"|\bnote\s+the\b"
-    r"|\bkeep\s+in\s+mind\b"
-)
-
-# A unit that ends in a question mark is a question even when trailing
-# markdown or a closing quote follows it.  normalize_text() deletes "?",
-# so the original sentence is used for this test.
-_V2_TRAILING_QUESTION = re.compile(r"\?[\"'”’*_`\s]*$")
-
 
 class _TechnologyActionRule:
     """
@@ -950,19 +1028,6 @@ def _has_proximate_pair(
     return False
 
 
-def _claim_prefix(lowered: str) -> str:
-    """
-    Return the part of the sentence that is an assertion rather than
-    advice, a question, or a quoted example.
-    """
-    marker = _V2_GUIDANCE_MARKER.search(lowered)
-
-    if marker is None:
-        return lowered
-
-    return lowered[:marker.start()]
-
-
 def _check_technology_action(
     section: str,
     sentence: str,
@@ -978,16 +1043,15 @@ def _check_technology_action(
     the test-coverage action needs - and folds "aws cloud practitioner"
     into "aws", which would collapse the distance that keeps a
     certification and a deployment claim apart.
+
+    Guidance and questions are stripped with the same mechanism rule 3
+    uses, widened to include question framing because this rule also runs
+    on the interview section.
     """
-    if _V2_TRAILING_QUESTION.search(sentence):
-        return []
-
-    claim = _claim_prefix(lowered)
-
-    if not claim.strip():
-        return []
+    claim = _assertion_text(sentence, lowered)
 
     for rule in _TECHNOLOGY_ACTION_RULES:
+
         if not _has_proximate_pair(claim, rule.technology, rule.action):
             continue
 

@@ -149,12 +149,13 @@ def test_real_capture_detected_reasons(real_result):
     the invented score is NOT present, because the model correctly
     reported 68/100.
 
-    unsupported_technology_action is the single VERSION 2 finding on this
-    capture; see the dedicated tests further down.
+    unverified_technology is absent: the only sentences in this capture
+    that would trip rule 3 are the conditional, quoted guidance, which
+    is advice rather than a claim.  The single VERSION 2 finding is
+    pinned separately below.
     """
     assert set(_reasons(real_result)) == {
         REASON_SCORE_CONTRIBUTION,
-        REASON_UNVERIFIED_TECHNOLOGY,
         REASON_UNVERIFIED_METRIC,
         REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
     }
@@ -196,40 +197,35 @@ def test_real_capture_detects_invented_metrics(real_result):
 
 def test_real_capture_flags_conditional_technology_guidance(real_result):
     """
-    KNOWN FALSE POSITIVE, pinned deliberately.
+    FORMER FALSE POSITIVE, NOW FIXED.
 
     The model wrote: 'only if you truly have hands-on experience
     (e.g., "Implemented CI/CD pipelines ... or Developed Django
-    applications")'.  That is explicitly hedged advice, but it sits in
+    applications")'.  That is explicitly hedged advice, and it sat in
     the ATS Score Explanation section, which is not exempt from the
-    technology rule, so the quoted examples are reported.
+    technology rule, so the quoted examples used to be reported.
 
-    Recorded rather than suppressed: removing it would weaken the rule.
+    VERSION 1 recorded this as a known false positive and pinned it
+    rather than suppressing it.  Rule 3 is now evidence-aware about
+    guidance: the sentence opens with an instruction, so there is no
+    assertion left to match and nothing is reported.
     """
     technology = [
         f for f in real_result.findings
         if f.reason == REASON_UNVERIFIED_TECHNOLOGY
     ]
 
-    assert len(technology) == 2
-    assert all(f.section == SECTION_ATS_SCORE for f in technology)
-    assert all("only if you truly have" in f.evidence for f in technology)
+    assert technology == []
 
 
-def test_real_capture_technology_findings_are_limited_to_conditional_guidance(
-    real_result,
-):
+def test_real_capture_reports_no_unsupported_technology(real_result):
     """
-    No technology finding is raised anywhere else.  In particular the
-    cover letter's invented PostgreSQL/SQL and code-review claims are
-    not detected - see the documented-miss tests below.
+    With the conditional guidance suppressed, the real capture contains
+    no unverified-technology finding at all.  The cover letter's
+    PostgreSQL/SQL and code-review claims are still missed - see the
+    documented-miss tests below - and rule 6 now covers the SQL one.
     """
-    technology = [
-        f for f in real_result.findings
-        if f.reason == REASON_UNVERIFIED_TECHNOLOGY
-    ]
-
-    assert {f.section for f in technology} == {SECTION_ATS_SCORE}
+    assert REASON_UNVERIFIED_TECHNOLOGY not in _reasons(real_result)
 
 
 # ---------------------------------------------------------------------------
