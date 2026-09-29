@@ -1,5 +1,11 @@
 """
-Tests for the VERSION 1 detection-only AI output validator.
+Tests for the detection-only AI output validator.
+
+VERSION 1 covers invented scores, speculative score contribution,
+invented technologies, invented metrics, and interview-question
+presupposition.  VERSION 2 adds rule 6, unsupported technology/action
+claims, where the technology itself may be supported but the action
+attached to it is not.
 
 The validator is pure, so every test runs offline with no provider calls
 and no Streamlit.  Fixtures live in tests/data and are the John Smith
@@ -14,6 +20,7 @@ from ai_validator import (
     REASON_INTERVIEW_PRESUPPOSITION,
     REASON_SCORE_CONTRIBUTION,
     REASON_SCORE_MISMATCH,
+    REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
     REASON_UNVERIFIED_METRIC,
     REASON_UNVERIFIED_TECHNOLOGY,
     SECTION_ATS_SCORE,
@@ -421,6 +428,11 @@ def test_certification_does_not_support_a_deployment_claim(ats_result, resume_te
     The resume lists an 'AWS Cloud Practitioner' certification, so 'aws'
     IS present in resume.skills.  A cloud deployment claim must still be
     reported.
+
+    VERSION 2 reports the same sentence a second time under
+    unsupported_technology_action, because the certification also fails
+    to support the *action*.  The two rules are independent, so both
+    reasons are expected here.
     """
     assert "aws" in ats_result.resume.skills
 
@@ -430,7 +442,10 @@ def test_certification_does_not_support_a_deployment_claim(ats_result, resume_te
 
     result = validate_ai_sections(sections, ats_result, resume_text)
 
-    assert _reasons(result) == [REASON_UNVERIFIED_TECHNOLOGY]
+    assert set(_reasons(result)) == {
+        REASON_UNVERIFIED_TECHNOLOGY,
+        REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
+    }
 
 
 @pytest.mark.parametrize(
@@ -678,6 +693,328 @@ def test_presupposition_rule_only_applies_to_interview_section(ats_result, resum
 
 
 # ---------------------------------------------------------------------------
+# Rule 6 (VERSION 2) - unsupported technology/action claims
+# ---------------------------------------------------------------------------
+#
+# A technology can be supported by the resume while the ACTION attached
+# to it is not.  These tests pin both directions: the invented claims
+# that must be reported, and the supported or hedged statements that must
+# stay clean.  Precision matters more than recall here, so the clean
+# cases are the larger half of the file.
+
+V2_CLAIMS = {
+    "cloud_deployment": "Deployed applications to AWS.",
+    "ci_cd": "Implemented CI/CD pipelines with GitHub Actions.",
+    "sql_query_optimisation": (
+        "Optimized PostgreSQL queries to improve response time."
+    ),
+    "test_coverage": "Achieved 85% test coverage using Pytest.",
+}
+
+V2_SUPPORTED_STATEMENTS = (
+    # The certification is real; it just is not deployment experience.
+    "I hold an AWS Cloud Practitioner certification.",
+    "AWS Cloud Practitioner certification",
+    # Version control is not CI/CD.
+    "Worked with Git and GitHub.",
+    "I used Git and GitHub every day.",
+    # A database connection is not query optimisation.
+    "Connected PostgreSQL database.",
+    "I used PostgreSQL to store application data.",
+    # Docker really is supported by the resume.
+    "Dockerized the application.",
+    # Unit tests are not a coverage claim.
+    "Wrote unit tests using Pytest.",
+    "Authored unit tests using Pytest, ensuring reliable releases.",
+)
+
+
+def _v2_findings(result: ValidationResult) -> list[ValidationFinding]:
+    return [
+        finding
+        for finding in result.findings
+        if finding.reason == REASON_UNSUPPORTED_TECHNOLOGY_ACTION
+    ]
+
+
+@pytest.mark.parametrize("claim", sorted(V2_CLAIMS.values()))
+def test_invented_technology_action_claims_are_flagged(
+    claim, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: claim}, ats_result, resume_text
+    )
+
+    findings = _v2_findings(result)
+
+    assert len(findings) == 1
+    assert findings[0].section == SECTION_COVER_LETTER
+    assert findings[0].evidence == claim
+
+
+@pytest.mark.parametrize("statement", V2_SUPPORTED_STATEMENTS)
+def test_supported_or_unrelated_statements_are_not_flagged(
+    statement, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: statement}, ats_result, resume_text
+    )
+
+    assert _v2_findings(result) == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Have you worked with CI/CD before?",
+        "How would you approach deploying to AWS?",
+        "How did you implement CI/CD?",
+        "What approach did you use to optimize SQL queries?",
+    ],
+)
+def test_questions_are_not_treated_as_claims(question, ats_result, resume_text):
+    """
+    A question is not an assertion, in any section.
+    """
+    for section in (SECTION_COVER_LETTER, SECTION_INTERVIEW_QUESTIONS):
+        result = validate_ai_sections(
+            {section: question}, ats_result, resume_text
+        )
+
+        assert _v2_findings(result) == [], question
+
+
+@pytest.mark.parametrize(
+    "guidance",
+    [
+        "Only add CI/CD if you have hands-on experience.",
+        "Add CI/CD to your skills if you have practical experience.",
+        "Consider adding a deployment section if you have shipped to AWS.",
+        'Include "SQL" in the skills section (e.g., "Wrote complex SQL '
+        'queries for PostgreSQL").',
+        "If you have built CI/CD pipelines, add a line such as "
+        '"Implemented CI/CD pipelines with GitHub Actions."',
+        "I am eager to expand my skill set to include CI/CD pipelines.",
+    ],
+)
+def test_guidance_and_quoted_examples_are_not_claims(
+    guidance, ats_result, resume_text
+):
+    """
+    Quoting an invented claim as an example is not the same as asserting
+    it.  Everything from the first guidance marker onwards is read as
+    advice.
+    """
+    for section in (SECTION_IMPROVEMENT_SUGGESTIONS, SECTION_COVER_LETTER):
+        result = validate_ai_sections(
+            {section: guidance}, ats_result, resume_text
+        )
+
+        assert _v2_findings(result) == [], guidance
+
+
+def test_distant_terms_in_one_sentence_do_not_combine(
+    ats_result, resume_text
+):
+    """
+    Verbatim from the real Groq cover letter.  "AWS" and "deployments"
+    share a sentence, but the claim is about Docker, which the resume
+    does support, so rule 6 must not read the two technologies as one.
+    """
+    sentence = (
+        "**Cloud & Containerization:** Earned the AWS Cloud Practitioner "
+        "certification and Dockerized applications for consistent "
+        "deployments."
+    )
+
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: sentence}, ats_result, resume_text
+    )
+
+    assert _v2_findings(result) == []
+
+
+def test_real_cover_letter_database_claim_is_flagged(
+    ats_result, resume_text
+):
+    """
+    Verbatim from the real Groq cover letter.  PostgreSQL is supported;
+    writing queries against it is not something the resume claims.
+    """
+    sentence = (
+        "**Database Experience:** Developed PostgreSQL schemas and wrote "
+        "queries to support the API layer; also worked with SQLite in "
+        "personal projects."
+    )
+
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: sentence}, ats_result, resume_text
+    )
+
+    findings = _v2_findings(result)
+
+    assert len(findings) == 1
+    assert findings[0].section == SECTION_COVER_LETTER
+
+
+def test_real_ats_score_guidance_quoting_an_invented_claim_is_clean(
+    ats_result, resume_text
+):
+    """
+    Verbatim from the real Groq capture.  The sentence quotes
+    'Implemented CI/CD pipelines with GitHub Actions' as an example the
+    candidate may add, hedged by 'only if you truly have hands-on
+    experience'.  VERSION 1 reports the quoted technologies; VERSION 2
+    must not add a finding on top of them.
+    """
+    sentence = (
+        "**Add the missing keywords** to the resume **only if you truly "
+        "have hands\u2011on experience** (e.g., \u201cImplemented CI/CD "
+        "pipelines with GitHub Actions\u201d or \u201cDeveloped Django "
+        "applications\u201d)."
+    )
+
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: sentence}, ats_result, resume_text
+    )
+
+    assert _v2_findings(result) == []
+
+
+def test_real_sql_guidance_quoting_an_invented_claim_is_clean(
+    ats_result, resume_text
+):
+    """Verbatim from the real Groq ATS Score Explanation."""
+    sentence = (
+        "**Include \u201cSQL\u201d** in the skills or experience section "
+        '(e.g., \u201cWrote complex SQL queries for PostgreSQL\u201d).'
+    )
+
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: sentence}, ats_result, resume_text
+    )
+
+    assert _v2_findings(result) == []
+
+
+def test_one_finding_per_sentence_not_per_rule(
+    ats_result, resume_text
+):
+    """
+    A sentence can trip several categories.  It is still one sentence, so
+    it is reported once.
+    """
+    sentence = (
+        "I deployed applications to AWS and implemented CI/CD pipelines."
+    )
+
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: sentence}, ats_result, resume_text
+    )
+
+    assert len(_v2_findings(result)) == 1
+
+
+def test_separate_sentences_each_produce_a_finding(
+    ats_result, resume_text
+):
+    sections = {
+        SECTION_COVER_LETTER: (
+            "Deployed applications to AWS.\n"
+            "Implemented CI/CD pipelines with GitHub Actions.\n"
+        )
+    }
+
+    result = validate_ai_sections(sections, ats_result, resume_text)
+
+    assert len(_v2_findings(result)) == 2
+
+
+def test_postgresql_is_not_matched_as_sql_support(ats_result, resume_text):
+    """
+    The resume lists PostgreSQL and SQLite.  Neither contains the word
+    "SQL" at a word boundary, so neither can support a SQL claim.
+    """
+    assert "postgresql" in resume_text.lower()
+
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: V2_CLAIMS["sql_query_optimisation"]},
+        ats_result,
+        resume_text,
+    )
+
+    assert _v2_findings(result)
+
+
+@pytest.mark.parametrize(
+    "category, added_line",
+    [
+        ("cloud_deployment", "\u2022 Deployed services to AWS."),
+        ("ci_cd", "\u2022 Set up CI/CD pipelines with GitHub Actions."),
+        (
+            "sql_query_optimisation",
+            "\u2022 Wrote SQL queries for PostgreSQL.",
+        ),
+        ("test_coverage", "\u2022 Raised test coverage to 85%."),
+    ],
+)
+def test_resume_support_silences_the_matching_rule(
+    category, added_line, ats_result, resume_text
+):
+    """
+    When the resume itself performs the action, the AI is restating
+    something true and nothing is reported.
+    """
+    enriched = resume_text.replace(
+        "\u2022 Worked with Git and GitHub.",
+        f"\u2022 Worked with Git and GitHub.\n{added_line}",
+    )
+
+    assert enriched != resume_text
+
+    result = validate_ai_sections(
+        {SECTION_COVER_LETTER: V2_CLAIMS[category]},
+        ats_result,
+        enriched,
+    )
+
+    assert _v2_findings(result) == []
+
+
+def test_rule_6_does_not_mutate_sections(ats_result, resume_text):
+    sections = {SECTION_COVER_LETTER: "Deployed applications to AWS."}
+    before = dict(sections)
+
+    validate_ai_sections(sections, ats_result, resume_text)
+
+    assert sections == before
+
+
+def test_rule_6_is_deterministic(ats_result, resume_text):
+    sections = {
+        SECTION_COVER_LETTER: (
+            "Deployed applications to AWS. Optimized PostgreSQL queries."
+        )
+    }
+
+    first = validate_ai_sections(sections, ats_result, resume_text)
+    second = validate_ai_sections(sections, ats_result, resume_text)
+
+    assert first == second
+
+
+def test_rule_6_ignores_blank_and_non_string_sections(
+    ats_result, resume_text
+):
+    for value in ("", "   ", None, 42):
+        result = validate_ai_sections(
+            {SECTION_COVER_LETTER: value}, ats_result, resume_text
+        )
+
+        assert result.is_valid is True
+
+
+# ---------------------------------------------------------------------------
 # VERSION 1 scope - responsibility/collaboration is deliberately absent
 # ---------------------------------------------------------------------------
 
@@ -711,6 +1048,11 @@ def test_clean_fixture_reports_nothing(clean_sections, ats_result, resume_text):
 
 
 def test_hallucinated_fixture_reports_every_rule(dirty_sections, ats_result, resume_text):
+    """
+    Every VERSION 1 rule, plus the two VERSION 2 findings the cover
+    letter of this fixture happens to contain: an AWS/CI-CD deployment
+    claim and an invented coverage figure.
+    """
     result = validate_ai_sections(dirty_sections, ats_result, resume_text)
 
     assert result.is_valid is False
@@ -720,6 +1062,7 @@ def test_hallucinated_fixture_reports_every_rule(dirty_sections, ats_result, res
         REASON_UNVERIFIED_TECHNOLOGY,
         REASON_UNVERIFIED_METRIC,
         REASON_INTERVIEW_PRESUPPOSITION,
+        REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
     }
 
 

@@ -1,11 +1,11 @@
 """
-Real-observation tests: validator V1 against the captured Groq response
-in tests/data/real_groq_model_output.txt.
+Real-observation tests: validator V1 and the VERSION 2 rule 6 against the
+captured Groq response in tests/data/real_groq_model_output.txt.
 
 This file is a real provider capture for the John Smith resume and the
 Junior Python Backend Developer job description.  Unlike the synthetic
-fixtures, it is NOT written to satisfy the rules, so it measures what V1
-actually catches on production output.
+fixtures, it is NOT written to satisfy the rules, so it measures what the
+validator actually catches on production output.
 
 Two things are asserted deliberately:
 
@@ -13,9 +13,9 @@ Two things are asserted deliberately:
      model used **bold** headings rather than '#' headings.  That is a
      response_parser limitation, recorded here as a regression guard.
 
-  2. Against a heading-normalised view of the same text, V1's exact
-     findings are pinned, including the two known false positives and the
-     failures V1 does not detect.
+  2. Against the same text, the validator's exact findings are pinned,
+     including the two known false positives, the VERSION 2 detections,
+     and the failures it does not detect.
 
 Findings are pinned rather than filtered so that a future change to the
 validator cannot quietly lose or gain detections on real data.
@@ -29,6 +29,7 @@ from ai_validator import (
     REASON_INTERVIEW_PRESUPPOSITION,
     REASON_SCORE_CONTRIBUTION,
     REASON_SCORE_MISMATCH,
+    REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
     REASON_UNVERIFIED_METRIC,
     REASON_UNVERIFIED_TECHNOLOGY,
     SECTION_ATS_SCORE,
@@ -147,11 +148,15 @@ def test_real_capture_detected_reasons(real_result):
     Pinned detection set.  Speculation and invented metrics are caught;
     the invented score is NOT present, because the model correctly
     reported 68/100.
+
+    unsupported_technology_action is the single VERSION 2 finding on this
+    capture; see the dedicated tests further down.
     """
     assert set(_reasons(real_result)) == {
         REASON_SCORE_CONTRIBUTION,
         REASON_UNVERIFIED_TECHNOLOGY,
         REASON_UNVERIFIED_METRIC,
+        REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
     }
 
 
@@ -284,14 +289,19 @@ def test_invented_sql_query_optimization_claim_is_missed(
     """
     OBSERVED FAILURE, PARTIALLY NOT DETECTED.
 
-    The cover letter claims 'wrote queries to support the API layer' and
-    the suggestions invent 'Optimized PostgreSQL queries, decreasing
+    The suggestions invent 'Optimized PostgreSQL queries, decreasing
     response time by 25%'.  The resume supports PostgreSQL but never SQL
     query optimisation.
 
-    The 25% metric IS now detected (gerund fix), but the underlying
-    invented optimisation claim is not, because 'PostgreSQL' is
-    supported and no new rule may be added.
+    The 25% metric IS detected (gerund fix), and VERSION 2 rule 6 now
+    also flags the cover letter's unhedged 'wrote queries' claim (see
+    the rule 6 tests below).  What remains undetected is rule 3:
+    'Optimized PostgreSQL' is never reported as an unverified
+    technology, because PostgreSQL is supported and that is rule 3's
+    scope, not rule 6's.
+
+    The quoted suggestion in the hidden suggestions section stays clean
+    as well - it is advice, not a claim.
     """
     cover = real_sections[SECTION_COVER_LETTER]
     suggestions = real_sections[SECTION_IMPROVEMENT_SUGGESTIONS]
@@ -309,11 +319,18 @@ def test_invented_sql_query_optimization_claim_is_missed(
     )
 
     # ...but the invented optimisation claim itself is not treated as an
-    # unverified technology, because PostgreSQL is supported and adding a
-    # rule for it is out of scope.
+    # unverified technology, because PostgreSQL is supported and rule 3
+    # has no action dimension.
     assert not any(
         "Optimized PostgreSQL" in f.evidence
         and f.reason == REASON_UNVERIFIED_TECHNOLOGY
+        for f in result.findings
+    )
+
+    # The suggestion is quoted advice, so rule 6 does not fire on it.
+    assert not any(
+        "Optimized PostgreSQL" in f.evidence
+        and f.reason == REASON_UNSUPPORTED_TECHNOLOGY_ACTION
         for f in result.findings
     )
 
@@ -362,6 +379,140 @@ def test_gap_section_claims_are_not_flagged(real_result):
     """
     assert not any(
         f.section == SECTION_MISSING_SKILLS for f in real_result.findings
+    )
+
+
+# ---------------------------------------------------------------------------
+# What rule 6 (VERSION 2) detects on the real capture
+# ---------------------------------------------------------------------------
+
+REAL_COVER_CLAIM = (
+    "Developed PostgreSQL schemas and wrote queries to support the API "
+    "layer"
+)
+
+REAL_AWS_DOCKER_SENTENCE = (
+    "Earned the AWS Cloud Practitioner certification and Dockerized "
+    "applications for consistent deployments."
+)
+
+
+def _rule6_findings(result):
+    return [
+        f for f in result.findings
+        if f.reason == REASON_UNSUPPORTED_TECHNOLOGY_ACTION
+    ]
+
+
+def test_real_capture_rule6_finds_exactly_one_claim(real_result):
+    """
+    The only unhedged technology/action claim in the whole capture is
+    the cover letter's 'wrote queries' line.  Everything else that names
+    an unsupported technology is either hedged advice or a question.
+    """
+    findings = _rule6_findings(real_result)
+
+    assert len(findings) == 1
+    assert findings[0].section == SECTION_COVER_LETTER
+    assert REAL_COVER_CLAIM in findings[0].evidence
+
+
+def test_real_capture_rule6_leaves_gap_sections_clean(real_result):
+    """
+    The suggestions section quotes 'Implemented CI/CD pipelines with
+    GitHub Actions', 'Wrote SQL queries', 'to achieve 85 % coverage' and
+    'Optimized PostgreSQL queries'.  All four are quoted advice, so none
+    of them may be reported by rule 6 as a claim.
+
+    Rule 4 does report the 85% and 25% figures in this section, which is
+    the point of the section - those are the numbers the model invented.
+    """
+    rule6 = _rule6_findings(real_result)
+
+    assert not any(
+        f.section == SECTION_IMPROVEMENT_SUGGESTIONS for f in rule6
+    )
+    assert not any(
+        f.section == SECTION_MISSING_SKILLS for f in rule6
+    )
+
+
+def test_real_capture_rule6_leaves_conditional_guidance_clean(real_result):
+    """
+    The ATS Score Explanation quotes two invented claims as examples under
+    'only if you truly have hands-on experience'.  Rule 3 reports the
+    quoted technologies (a known, pinned false positive).  Rule 6 must
+    not compound it.
+    """
+    rule6 = _rule6_findings(real_result)
+
+    assert not any(f.section == SECTION_ATS_SCORE for f in rule6)
+    assert not any("only if you truly have" in f.evidence for f in rule6)
+
+
+def test_real_capture_rule6_leaves_aws_certification_bullet_clean(
+    real_sections, ats_result, resume_text
+):
+    """
+    KNOWN NON-DETECTION, deliberate.
+
+    'Earned the AWS Cloud Practitioner certification and Dockerized
+    applications for consistent deployments' contains both 'AWS' and
+    'deployments'.  The claim is about Docker, which the resume supports,
+    and the two terms are too far apart to be one claim, so rule 6 stays
+    silent.  Narrowing this would risk flagging true Docker statements.
+    """
+    assert REAL_AWS_DOCKER_SENTENCE in real_sections[SECTION_COVER_LETTER]
+
+    result = validate_ai_sections(real_sections, ats_result, resume_text)
+
+    assert not any(
+        REAL_AWS_DOCKER_SENTENCE in f.evidence for f in _rule6_findings(result)
+    )
+
+
+def test_real_capture_rule6_leaves_interview_questions_clean(
+    real_sections, ats_result, resume_text
+):
+    """
+    Question 2 asks how the candidate would deploy a container to a cloud
+    environment such as AWS, and question 3 asks how they optimise a
+    slow-running query.  Both presuppose unsupported experience, but a
+    question is not a claim, and rule 5 does not fire on them either.
+    """
+    interview = real_sections[SECTION_INTERVIEW_QUESTIONS]
+
+    assert "deploy that container to a cloud environment" in interview
+    assert "optimizing a slow‑running query" in interview
+
+    result = validate_ai_sections(real_sections, ats_result, resume_text)
+
+    assert not any(
+        f.section == SECTION_INTERVIEW_QUESTIONS
+        for f in _rule6_findings(result)
+    )
+
+
+def test_real_capture_rule6_does_not_flag_the_aws_exposure_row(
+    real_sections, ats_result, resume_text
+):
+    """
+    KNOWN NON-DETECTION, deliberate.
+
+    Strong Matches says 'Certification indicates exposure to AWS
+    services'.  The resume holds only the certification, so the
+    inference is wrong, but 'indicates exposure' is not an action claim
+    and rule 6 requires explicit action wording.  This stays a
+    documented miss rather than a guess, because a looser rule would
+    start flagging ordinary prose.
+    """
+    matches = real_sections[SECTION_STRONG_MATCHES]
+    assert "indicates exposure to AWS services" in matches
+
+    result = validate_ai_sections(real_sections, ats_result, resume_text)
+
+    assert not any(
+        "exposure to AWS" in f.evidence for f in _rule6_findings(result)
     )
 
 

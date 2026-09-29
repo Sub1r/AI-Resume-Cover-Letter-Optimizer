@@ -35,6 +35,7 @@ REASON_SCORE_CONTRIBUTION = "speculative_score_contribution"
 REASON_UNVERIFIED_TECHNOLOGY = "unverified_technology"
 REASON_UNVERIFIED_METRIC = "unverified_metric"
 REASON_INTERVIEW_PRESUPPOSITION = "unsupported_interview_presupposition"
+REASON_UNSUPPORTED_TECHNOLOGY_ACTION = "unsupported_technology_action"
 
 
 SECTION_ATS_SCORE = "ATS Score Explanation"
@@ -346,6 +347,12 @@ def validate_ai_sections(
     supported_technologies = _supported_technologies(resume_text)
     supported_metrics = _supported_metrics(resume_text)
 
+    # Rule 6 compares AI sentences against the resume's own text, so the
+    # certification block is stripped here for the same reason rule 3
+    # strips it.  normalize_text() is applied so that a resume phrase
+    # like "continuous integration" counts as CI/CD support.
+    supported_resume = normalize_text(_experiential_resume_text(resume_text))
+
     findings: list[ValidationFinding] = []
 
     for section, content in sections.items():
@@ -388,6 +395,15 @@ def validate_ai_sections(
                     sentence,
                     _lower(sentence),
                     supported_metrics,
+                )
+            )
+
+            findings.extend(
+                _check_technology_action(
+                    section,
+                    sentence,
+                    _lower(sentence),
+                    supported_resume,
                 )
             )
 
@@ -564,5 +580,296 @@ def _check_interview_presupposition(
                     evidence=_evidence(sentence),
                 )
             ]
+
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Rule 6 (VERSION 2) - unsupported technology/action claims
+# ---------------------------------------------------------------------------
+#
+# A technology can be supported while the *action* attached to it is not.
+# Real examples from the John Smith scenario:
+#
+#   * "AWS Cloud Practitioner" is a certification, not deployment
+#     experience.
+#   * "Worked with Git and GitHub" is not CI/CD experience.
+#   * "Connected PostgreSQL database" is not query optimisation.
+#   * "Wrote unit tests using Pytest" is not a coverage percentage.
+#
+# Each rule pairs a TECHNOLOGY pattern with an ACTION pattern.  A
+# finding requires all three:
+#
+#   1. both terms appear close together in the AI sentence,
+#   2. the sentence makes a claim rather than asking or advising, and
+#   3. the resume's non-certification text does not support the pair.
+#
+# Nothing here flags a technology merely for appearing in AI text.
+
+# Word gap allowed between a technology term and an action term.
+#
+# This is what keeps the real Groq cover-letter bullet "Earned the AWS
+# Cloud Practitioner certification and Dockerized applications for
+# consistent deployments" clean: the nearest deployment word is eight
+# words away from "AWS", and the actual claim is about Docker, which the
+# resume does support.  Without the gap the two technologies in the same
+# bullet would be read as one claim.
+_ACTION_PROXIMITY_WORDS = 5
+
+# A sentence that asks, advises, hypothesizes, or introduces a quoted
+# example is not a claim about the candidate.
+#
+# The match position matters: everything from the marker onwards is
+# advice or an illustrative example, so only the text BEFORE the first
+# marker is treated as an assertion.  This is what keeps the real Groq
+# guidance sentences clean even when they quote an unsupported claim
+# verbatim - for example "Add the missing keywords to the resume only if
+# you truly have hands-on experience (e.g., "Implemented CI/CD pipelines
+# with GitHub Actions")" - while leaving an unhedged cover-letter
+# assertion such as "Deployed applications to AWS" detectable.
+_V2_GUIDANCE_MARKER = re.compile(
+    # Question framing.
+    r"\bhave\s+you\b"
+    r"|\bhas\s+you\b"
+    r"|\bdo\s+you\b"
+    r"|\bdid\s+you\b"
+    r"|\bare\s+you\b"
+    r"|\bcan\s+you\b"
+    r"|\bcould\s+you\b"
+    r"|\bwould\s+you\b"
+    r"|\byou\s+would\b"
+    r"|\byou\s+could\b"
+    r"|\byou\s+should\b"
+    r"|\byou\s+may\b"
+    r"|\byou\s+might\b"
+    r"|\byou\s+have\b"
+    r"|\bhow\s+would\s+you\b"
+    r"|\bhow\s+did\s+you\b"
+    r"|\bhow\s+do\s+you\b"
+    r"|\bhow\s+you\b"
+    r"|\bwhat\s+would\s+you\b"
+    r"|\bwhat\s+did\s+you\b"
+    r"|\bwhat\s+approach\b"
+    r"|\bwhat\s+strategies\b"
+    r"|\bwhat\s+tools\b"
+    r"|\bwhy\s+did\s+you\b"
+    r"|\bwalk\s+(?:us|me)\s+through\b"
+    r"|\btell\s+(?:us|me)\b"
+    r"|\bdescribe\b"
+    r"|\bexplain\b"
+    r"|\belaborate\b"
+    r"|\bin\s+your\b"
+    r"|\byour\s+experience\b"
+    r"|\byour\s+approach\b"
+    # Conditional and hypothetical framing.
+    r"|\bonly\s+if\b"
+    r"|\bif\s+you\b"
+    r"|\bif\s+applicable\b"
+    r"|\bwhen\s+applicable\b"
+    r"|\beager\s+to\b"
+    r"|\bplans?\s+to\b"
+    r"|\bhope[sd]?\s+to\b"
+    r"|\blooking\s+to\b"
+    r"|\baim(?:ing|s)?\s+to\b"
+    r"|\bnext\s+role\b"
+    r"|\bin\s+the\s+future\b"
+    # Advice, and the introduction of a quoted example.
+    r"|\bconsider\b"
+    r"|\be\.g\."
+    r"|\bfor\s+example\b"
+    r"|\bsuch\s+as\b"
+    r"|\badd\b"
+    r"|\badding\b"
+    r"|\binclude\b"
+    r"|\bincluding\b"
+    r"|\binsert\b"
+    r"|\bhighlight\b"
+    r"|\bmention\b"
+    r"|\bmentions\b"
+    r"|\bstrengthen\b"
+    r"|\bemphasiz[ei]\b"
+    r"|\breword\b"
+    r"|\brewrite\b"
+    r"|\breplace\b"
+    r"|\bquantify\b"
+    r"|\bnote\s+the\b"
+    r"|\bkeep\s+in\s+mind\b"
+)
+
+# A unit that ends in a question mark is a question even when trailing
+# markdown or a closing quote follows it.  normalize_text() deletes "?",
+# so the original sentence is used for this test.
+_V2_TRAILING_QUESTION = re.compile(r"\?[\"'”’*_`\s]*$")
+
+
+class _TechnologyActionRule:
+    """
+    One technology/action category.
+
+    ``technology`` and ``action`` must appear within
+    ``_ACTION_PROXIMITY_WORDS`` of each other.  ``support`` is a pattern
+    that, when found in the resume's non-certification text, means the
+    action really is supported and nothing is reported.
+    """
+
+    def __init__(self, name, technology, action, support):
+        self.name = name
+        self.technology = re.compile(technology)
+        self.action = re.compile(action)
+        self.support = re.compile(support)
+
+
+_TECHNOLOGY_ACTION_RULES = (
+    _TechnologyActionRule(
+        name="cloud_deployment",
+        # Only a cloud platform, so "Dockerized ... deployments" - which
+        # the resume does support - is not dragged in by the word
+        # "deployment" alone.
+        technology=r"\baws\b|\bcloud\b|\bgcp\b|\bazure\b",
+        action=(
+            r"\bdeployed\b|\bdeploy\b|\bdeploying\b|\bdeployments?\b"
+            r"|\bhosted\b|\bhosting\b"
+            r"|\bprovisioned\b|\bprovisioning\b"
+            r"|\bconfigured\b|\bconfiguring\b"
+            r"|\binfrastructure\b"
+        ),
+        # Treated as supported once the resume's experiential text names
+        # the platform at all.  "AWS Cloud Practitioner" is excluded by
+        # _experiential_resume_text(), so a certification alone still
+        # leaves a deployment claim unsupported.
+        support=r"\baws\b|\bcloud\b|\bgcp\b|\bazure\b",
+    ),
+    _TechnologyActionRule(
+        name="ci_cd",
+        technology=(
+            r"\bci\s*/\s*cd\b"
+            r"|\bcontinuous\s+(?:integration|delivery|deployment)\b"
+            r"|\bgithub\s+actions\b|\bjenkins\b|\bgitlab\s+ci\b"
+            r"|\bcircleci\b|\bazure\s+pipelines?\b|\bci\s+pipelines?\b"
+        ),
+        action=(
+            r"\bimplemented\b|\bimplementing\b|\bconfigured\b|\bconfiguring\b"
+            r"|\bset\s+up\b|\bcreated\b|\bbuilt\b|\bautomated\b"
+            r"|\bestablished\b|\bdeployed\b|\badded\b|\bintroduced\b"
+        ),
+        # Git and GitHub are deliberately absent: the real Groq capture
+        # treats "Worked with Git and GitHub" as support for CI/CD, and
+        # it is not.  Only real CI/CD vocabulary counts as support.
+        support=(
+            r"\bci\s*/\s*cd\b|\bcontinuous\s+(?:integration|delivery"
+            r"|deployment)\b|\bgithub\s+actions\b|\bjenkins\b"
+            r"|\bgitlab\s+ci\b|\bcircleci\b|\bazure\s+pipelines?\b"
+        ),
+    ),
+    _TechnologyActionRule(
+        name="sql_query_optimisation",
+        technology=r"\bsql\b|\bquer(?:y|ies)\b",
+        action=(
+            r"\boptimi[sz](?:ed|es|ing|ation|ations)\b"
+            r"|\btuned\b|\btuning\b|\bimproved\b|\bimproving\b"
+            r"|\b(?:wrote|written|built|created|developed)\b"
+            r"[^.]{0,15}\b(?:sql\s+)?quer(?:y|ies)\b"
+        ),
+        # Word-boundary only: "postgresql" must not count as SQL, and
+        # "poSQLtgresql" is a word-boundary artefact of a naive match.
+        support=r"\bsql\b|\bquer(?:y|ies)\b|optimi[sz]",
+    ),
+    _TechnologyActionRule(
+        name="test_coverage",
+        technology=r"\bcoverage\b",
+        action=(
+            r"\b\d{1,3}\s*(?:%|percent)"
+            r"|\ball\s+(?:new\s+|the\s+)?code\b"
+            r"|\bcomprehensive\b"
+            r"|\btested\s+all\b"
+        ),
+        # "Wrote unit tests using Pytest" supports testing, not coverage.
+        support=r"\bcoverage\b",
+    ),
+)
+
+
+def _word_gap(text: str, first_end: int, second_start: int) -> int:
+    return len(text[first_end:second_start].split())
+
+
+def _has_proximate_pair(
+    lowered: str,
+    technology: re.Pattern,
+    action: re.Pattern,
+) -> bool:
+    """
+    True when a technology term and an action term appear within
+    ``_ACTION_PROXIMITY_WORDS`` of each other.
+    """
+    for tech_match in technology.finditer(lowered):
+        for action_match in action.finditer(lowered):
+            if tech_match.end() <= action_match.start():
+                gap = _word_gap(
+                    lowered, tech_match.end(), action_match.start()
+                )
+            else:
+                gap = _word_gap(
+                    lowered, action_match.end(), tech_match.start()
+                )
+
+            if gap <= _ACTION_PROXIMITY_WORDS:
+                return True
+
+    return False
+
+
+def _claim_prefix(lowered: str) -> str:
+    """
+    Return the part of the sentence that is an assertion rather than
+    advice, a question, or a quoted example.
+    """
+    marker = _V2_GUIDANCE_MARKER.search(lowered)
+
+    if marker is None:
+        return lowered
+
+    return lowered[:marker.start()]
+
+
+def _check_technology_action(
+    section: str,
+    sentence: str,
+    lowered: str,
+    supported_resume: str,
+) -> list[ValidationFinding]:
+    """
+    Rule 6: flag a technology paired with an action the resume does not
+    support.
+
+    Matching runs against the case-folded original sentence rather than
+    normalize_text() output, because the normalizer deletes "%" - which
+    the test-coverage action needs - and folds "aws cloud practitioner"
+    into "aws", which would collapse the distance that keeps a
+    certification and a deployment claim apart.
+    """
+    if _V2_TRAILING_QUESTION.search(sentence):
+        return []
+
+    claim = _claim_prefix(lowered)
+
+    if not claim.strip():
+        return []
+
+    for rule in _TECHNOLOGY_ACTION_RULES:
+        if not _has_proximate_pair(claim, rule.technology, rule.action):
+            continue
+
+        # The resume already establishes this action for this technology.
+        if rule.support.search(supported_resume):
+            continue
+
+        return [
+            ValidationFinding(
+                section=section,
+                reason=REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
+                evidence=_evidence(sentence),
+            )
+        ]
 
     return []
