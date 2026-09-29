@@ -319,12 +319,53 @@ _OUTCOME_NOUNS = (
 # Rule 5 - interview question presupposition
 # ---------------------------------------------------------------------------
 
+# Question shapes that presuppose experience in their own right.  These
+# stay as they were in VERSION 1, and are only suppressed when the
+# evidence check below can positively establish the experience.
 _PRESUPPOSITION_PATTERNS = (
     r"\byour\s+experience\s+with\b",
     r"\byou\s+mentioned\s+(?:using|building|working|deploying)\b",
     r"\bdescribe\s+the\s+[^.]{0,60}?\byou\s+built\b",
     r"\bhow\s+did\s+you\s+implement\b",
     r"\bwhat\s+approach\s+did\s+you\s+use\s+with\b",
+)
+
+# Question shapes that only presuppose experience once a gap is found.
+# Unlike _PRESUPPOSITION_PATTERNS these never fire on their own, so
+# adding one can only surface real evidence gaps, never raise the false
+# positive rate on neutral questions.
+_EVIDENCE_GATED_QUESTION_PATTERNS = (
+    r"\bhow\s+do\s+you\b",
+    r"\bhow\s+does\s+your\b",
+    r"\bhow\s+have\s+you\b",
+    r"\byou\s+have\s+used\b",
+    r"\byou\s+have\s+built\b",
+    r"\byou\s+have\s+deployed\b",
+)
+
+# Actions a question can presuppose.  Reported only when the resume's own
+# non-certification text never establishes the action, so a question
+# about something the candidate really did stays clean.
+#
+# "deploy" is the case that motivated this list: Docker is supported by
+# the resume, so a bare "your experience with Docker" question is fine,
+# but "your experience with Docker ... to deploy applications" is not,
+# because nothing in the resume says the candidate deployed anything.
+_PRESUPPOSED_ACTION_PATTERNS = (
+    r"\bdeploy\w*\b",
+    r"\bprovision\w*\b",
+    r"\bhost(?:ed|ing|s)?\b",
+    r"\bscal(?:e|ed|ing)\b",
+    r"\bautoscal\w*\b",
+    r"\bmigrat\w*\b",
+    r"\borchestrat\w*\b",
+    r"\boptimi[sz]\w*\b",
+    r"\btun(?:e|ed|ing)\b",
+    r"\brefactor\w*\b",
+    r"\bload[-\s]balanc\w*\b",
+    r"\bcontaineri[sz]\w*\b",
+    r"\bmonitor(?:ing)?\s+and\s+alert\w*\b",
+    r"\badmin(?:ister|istrat)\w*\b",
 )
 
 
@@ -409,7 +450,13 @@ def validate_ai_sections(
 
             if section == SECTION_INTERVIEW_QUESTIONS:
                 findings.extend(
-                    _check_interview_presupposition(section, sentence, normalized)
+                    _check_interview_presupposition(
+                        section,
+                        sentence,
+                        normalized,
+                        supported_technologies,
+                        supported_resume,
+                    )
                 )
 
     return ValidationResult(findings=tuple(findings))
@@ -418,6 +465,21 @@ def validate_ai_sections(
 # ---------------------------------------------------------------------------
 # Rule implementations
 # ---------------------------------------------------------------------------
+
+def _mentioned_technologies(normalized: str) -> list[str]:
+    """
+    Known-vocabulary technologies present in a normalized sentence.
+
+    Single matcher shared by rule 3 and rule 5 so a technology is never
+    recognised by two different code paths.  SKILL_TO_CATEGORY is an
+    ordered mapping, so the result order is stable.
+    """
+    return [
+        technology
+        for technology in SKILL_TO_CATEGORY
+        if re.search(_token_pattern(technology), normalized)
+    ]
+
 
 def _supported_technologies(resume_text: str) -> set[str]:
     """
@@ -478,7 +540,7 @@ def _check_technology_claims(
     findings: list[ValidationFinding] = []
     reported: set[str] = set()
 
-    for technology in SKILL_TO_CATEGORY:
+    for technology in _mentioned_technologies(normalized):
         if technology in supported_technologies:
             continue
 
@@ -566,20 +628,89 @@ def _supported_metrics(resume_text: str) -> set[str]:
     return set(_extract_metrics(_lower(resume_text)))
 
 
+def _unsupported_presupposed_action(
+    lowered: str,
+    supported_resume: str,
+) -> str | None:
+    """
+    Return the first presupposed action the resume never establishes.
+
+    Both sides use the same pattern list, so an action the candidate
+    really performed is recognised as support and the question passes.
+    """
+    for pattern in _PRESUPPOSED_ACTION_PATTERNS:
+        if re.search(pattern, lowered) and not re.search(
+            pattern, supported_resume
+        ):
+            return pattern
+
+    return None
+
+
 def _check_interview_presupposition(
     section: str,
     sentence: str,
     normalized: str,
+    supported_technologies: set[str],
+    supported_resume: str,
 ) -> list[ValidationFinding]:
-    for pattern in _PRESUPPOSITION_PATTERNS:
-        if re.search(pattern, normalized):
-            return [
-                ValidationFinding(
-                    section=section,
-                    reason=REASON_INTERVIEW_PRESUPPOSITION,
-                    evidence=_evidence(sentence),
-                )
-            ]
+    """
+    Report a question that presupposes experience the resume does not
+    support.
+
+    The question wording alone is not evidence.  A question that names a
+    technology the candidate has demonstrably used, and asks about
+    actions the resume attributes to them, is legitimate preparation and
+    is left alone - that is the FastAPI case that produced the
+    false positive this rule is built around.
+
+    Two things still raise a finding:
+
+      1. the question names a technology the resume does not establish
+         ("Tell me about your experience with Django"), or
+      2. it presupposes an action the resume never attributes to the
+         candidate, even when the technology is supported ("your
+         experience with Docker ... to deploy applications").
+    """
+    presupposes = any(
+        re.search(pattern, normalized) for pattern in _PRESUPPOSITION_PATTERNS
+    )
+    gated = any(
+        re.search(pattern, normalized)
+        for pattern in _EVIDENCE_GATED_QUESTION_PATTERNS
+    )
+
+    if not presupposes and not gated:
+        return []
+
+    mentioned = _mentioned_technologies(normalized)
+    unsupported_technology = any(
+        technology not in supported_technologies for technology in mentioned
+    )
+    unsupported_action = _unsupported_presupposed_action(
+        _lower(sentence), supported_resume
+    )
+
+    if unsupported_technology or unsupported_action is not None:
+        return [
+            ValidationFinding(
+                section=section,
+                reason=REASON_INTERVIEW_PRESUPPOSITION,
+                evidence=_evidence(sentence),
+            )
+        ]
+
+    # A VERSION 1 trigger that names no known technology keeps its
+    # original unconditional behaviour: without a technology to check,
+    # the wording is still the only available signal.
+    if presupposes and not mentioned:
+        return [
+            ValidationFinding(
+                section=section,
+                reason=REASON_INTERVIEW_PRESUPPOSITION,
+                evidence=_evidence(sentence),
+            )
+        ]
 
     return []
 

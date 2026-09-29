@@ -650,8 +650,14 @@ def test_flags_presuppositional_interview_question(dirty_sections, ats_result, r
         "Describe the AWS application you built.",
         "How did you implement CI/CD?",
         "What approach did you use with Kubernetes?",
-        "Tell me about your experience with Docker.",
         "You mentioned using Django in your project - elaborate.",
+        # Docker IS supported, but nothing in the resume says the
+        # candidate deployed anything.
+        "Can you walk me through your experience with Docker and how you "
+        "have used it to deploy applications?",
+        # AWS is certification-only, so it is not supported experience.
+        "Can you describe your experience with AWS deployment?",
+        "How do you optimize SQL queries?",
     ],
 )
 def test_additional_presuppositional_questions_are_flagged(question, ats_result, resume_text):
@@ -662,6 +668,110 @@ def test_additional_presuppositional_questions_are_flagged(question, ats_result,
     )
 
     assert REASON_INTERVIEW_PRESUPPOSITION in _reasons(result)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # FALSE POSITIVE REGRESSION, found in a real OpenRouter response.
+        # The resume says "Built REST APIs using FastAPI", so asking
+        # about FastAPI experience is legitimate preparation.
+        "Can you describe your experience with FastAPI and how you have "
+        "used it to build RESTful APIs?",
+        "Can you describe your experience with Docker?",
+        "How did you use Pytest to write unit tests?",
+        "Tell me about your experience with Docker.",
+    ],
+)
+def test_supported_experience_questions_are_not_flagged(
+    question, ats_result, resume_text
+):
+    """
+    A question that names a technology the resume demonstrates, and asks
+    only about actions the resume attributes to the candidate, is not a
+    presupposition of unsupported experience.
+    """
+    result = validate_ai_sections(
+        {SECTION_INTERVIEW_QUESTIONS: question},
+        ats_result,
+        resume_text,
+    )
+
+    assert REASON_INTERVIEW_PRESUPPOSITION not in _reasons(result)
+
+
+def test_completely_unsupported_technology_question_is_flagged(
+    ats_result, resume_text
+):
+    """Django appears nowhere in the resume."""
+    assert "django" not in resume_text.lower()
+
+    result = validate_ai_sections(
+        {SECTION_INTERVIEW_QUESTIONS: "Tell me about your experience with Django."},
+        ats_result,
+        resume_text,
+    )
+
+    presuppositions = [
+        f for f in result.findings
+        if f.reason == REASON_INTERVIEW_PRESUPPOSITION
+    ]
+
+    assert len(presuppositions) == 1
+    assert presuppositions[0].section == SECTION_INTERVIEW_QUESTIONS
+    assert "Django" in presuppositions[0].evidence
+
+
+def test_supported_technology_with_unsupported_action_is_flagged(
+    ats_result, resume_text
+):
+    """
+    Docker is in the resume; deployment experience is not.  The question
+    presupposes the unsupported half, so it is still reported.
+    """
+    question = (
+        "Can you walk me through your experience with Docker and how you "
+        "have used it to deploy applications?"
+    )
+
+    result = validate_ai_sections(
+        {SECTION_INTERVIEW_QUESTIONS: question}, ats_result, resume_text
+    )
+
+    presuppositions = [
+        f for f in result.findings
+        if f.reason == REASON_INTERVIEW_PRESUPPOSITION
+    ]
+
+    assert len(presuppositions) == 1
+    assert presuppositions[0].evidence == question
+
+
+def test_deployment_question_is_clean_when_the_resume_shows_deployment(
+    ats_result, resume_text
+):
+    """
+    The action check reads the same resume evidence as the technology
+    check, so real deployment experience silences it just as real
+    FastAPI experience silences the technology check.
+    """
+    enriched = resume_text.replace(
+        "\u2022 Dockerized the application.",
+        "\u2022 Dockerized the application and deployed it to production.",
+    )
+
+    assert enriched != resume_text
+
+    question = (
+        "Can you walk me through your experience with Docker and how you "
+        "have used it to deploy applications?"
+    )
+
+    result = validate_ai_sections(
+        {SECTION_INTERVIEW_QUESTIONS: question}, ats_result, enriched
+    )
+
+    assert REASON_INTERVIEW_PRESUPPOSITION not in _reasons(result)
 
 
 @pytest.mark.parametrize(
