@@ -8,17 +8,22 @@ DEFAULT_OLLAMA_URL = "http://localhost:11434/api/generate"
 DEFAULT_MODEL = "llama3.2:3b"
 REQUEST_TIMEOUT = 60
 
+OLLAMA_MODEL_ENV = "OLLAMA_MODEL"
+
 GROQ_API_KEY_ENV = "GROQ_API_KEY"
+GROQ_MODEL_ENV = "GROQ_MODEL"
 DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 
 GEMINI_API_KEY_ENV = "GEMINI_API_KEY"
+GEMINI_MODEL_ENV = "GEMINI_MODEL"
 DEFAULT_GEMINI_BASE_URL = (
     "https://generativelanguage.googleapis.com/v1beta/openai/"
 )
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 OPENROUTER_API_KEY_ENV = "OPENROUTER_API_KEY"
+OPENROUTER_MODEL_ENV = "OPENROUTER_MODEL"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct"
 
@@ -27,7 +32,33 @@ DEFAULT_AI_PROVIDER = "ollama"
 SUPPORTED_AI_PROVIDERS = ("ollama", "groq", "gemini", "openrouter")
 
 
+def _resolve_model(
+    model: str | None,
+    model_env: str,
+    default: str,
+) -> str:
+    """
+    Resolve which model a provider should use.
+
+    Precedence is explicit argument, then environment variable, then the
+    provider's hardcoded default.  The constructor default is therefore
+    ``None`` rather than the model string: ``None`` is the only way to
+    tell "the caller did not choose" from "the caller chose exactly the
+    default", and only the former may be overridden by the environment.
+
+    A blank or whitespace-only environment value is treated as unset, so
+    an empty variable cannot leave a provider with an unusable model.
+    """
+    if model is not None:
+        return model
+
+    from_environment = (os.environ.get(model_env) or "").strip()
+
+    return from_environment or default
+
+
 @runtime_checkable
+
 
 class TextGenerator(Protocol):
     """
@@ -56,11 +87,11 @@ class OllamaTextGenerator:
     def __init__(
         self,
         url: str = DEFAULT_OLLAMA_URL,
-        model: str = DEFAULT_MODEL,
+        model: str | None = None,
         timeout: int = REQUEST_TIMEOUT,
     ):
         self.url = url
-        self.model = model
+        self.model = _resolve_model(model, OLLAMA_MODEL_ENV, DEFAULT_MODEL)
         self.timeout = timeout
 
     def generate(self, prompt: str) -> str:
@@ -68,6 +99,7 @@ class OllamaTextGenerator:
             "model": self.model,
             "prompt": prompt,
             "stream": False
+
         }
 
         print("\n" + "=" * 80)
@@ -122,7 +154,7 @@ class GroqTextGenerator:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = DEFAULT_GROQ_MODEL,
+        model: str | None = None,
         base_url: str = DEFAULT_GROQ_BASE_URL,
         timeout: int = REQUEST_TIMEOUT,
     ):
@@ -130,9 +162,10 @@ class GroqTextGenerator:
             api_key if api_key is not None
             else os.environ.get(GROQ_API_KEY_ENV)
         )
-        self.model = model
+        self.model = _resolve_model(model, GROQ_MODEL_ENV, DEFAULT_GROQ_MODEL)
         self.base_url = base_url
         self.timeout = timeout
+
 
     @property
     def endpoint(self) -> str:
@@ -233,7 +266,7 @@ class GeminiTextGenerator:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = DEFAULT_GEMINI_MODEL,
+        model: str | None = None,
         base_url: str = DEFAULT_GEMINI_BASE_URL,
         timeout: int = REQUEST_TIMEOUT,
     ):
@@ -241,9 +274,12 @@ class GeminiTextGenerator:
             api_key if api_key is not None
             else os.environ.get(GEMINI_API_KEY_ENV)
         )
-        self.model = model
+        self.model = _resolve_model(
+            model, GEMINI_MODEL_ENV, DEFAULT_GEMINI_MODEL
+        )
         self.base_url = base_url
         self.timeout = timeout
+
 
     @property
     def endpoint(self) -> str:
@@ -370,7 +406,7 @@ class OpenRouterTextGenerator:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = DEFAULT_OPENROUTER_MODEL,
+        model: str | None = None,
         base_url: str = DEFAULT_OPENROUTER_BASE_URL,
         timeout: int = REQUEST_TIMEOUT,
     ):
@@ -378,7 +414,9 @@ class OpenRouterTextGenerator:
             api_key if api_key is not None
             else os.environ.get(OPENROUTER_API_KEY_ENV)
         )
-        self.model = model
+        self.model = _resolve_model(
+            model, OPENROUTER_MODEL_ENV, DEFAULT_OPENROUTER_MODEL
+        )
         self.base_url = base_url
         self.timeout = timeout
 
@@ -483,8 +521,11 @@ def create_text_generator(provider: str | None = None) -> TextGenerator:
 
     Each generator keeps its own existing defaults, and cloud providers
     continue to read their API keys from their own environment
-    variables.
+    variables.  Model choice follows the same path: an explicit
+    constructor argument wins, then that provider's <PROVIDER>_MODEL
+    variable, then its hardcoded default.
     """
+
     key = resolve_ai_provider(provider)
 
     if key == "groq":
