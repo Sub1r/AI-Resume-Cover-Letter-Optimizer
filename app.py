@@ -2,12 +2,13 @@ import streamlit as st
 from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
 from ai_client import create_text_generator, resolve_ai_provider
+from ai_validator import validate_ai_sections
 from ats_utils import analyze_resume
 from ats.improvement.improvement_context import ImprovementContext
 from ats.improvement.improvement_engine import generate_improvement_report
 from file_handler import extract_text_from_file
 from response_parser import parse_ai_response
-from ui_components import display_analysis_dashboard
+from ui_components import display_analysis_dashboard, visible_ai_sections
 from styles import apply_custom_styles
 from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
@@ -271,14 +272,35 @@ if analyze_button:
                 )
                 st.stop()
 
+        # Deterministic, warning-only accuracy check on the AI output.
+        # Only the sections the dashboard actually presents are checked:
+        # the AI's hidden "Resume Improvement Suggestions" section is
+        # replaced on screen by the deterministic report, so findings
+        # there would describe content the user never sees.
+        #
+        # It never rewrites the analysis: a failure here is surfaced as a
+        # warning so the user still sees the full result.
+        validation_result = None
+        validation_error = None
+
+        try:
+            validation_result = validate_ai_sections(
+                visible_ai_sections(sections),
+                ats_result,
+                resume_text,
+            )
+        except Exception as validation_failure:
+            validation_error = str(validation_failure)
+
         display_analysis_dashboard(
             ats_result.ats_score,
             ats_result.matched_skills,
             ats_result.missing_skills,
             sections,
-            ai_response,
             improvement_report,
             category_matches=ats_result.category_matches,
+            validation_result=validation_result,
+            validation_error=validation_error,
         )
 
 

@@ -15,6 +15,41 @@ IMPROVEMENT_CATEGORY_ORDER = (
 )
 
 
+# The AI analysis sections exactly as they are presented on screen:
+# (display title, key in the parsed sections dict, icon, expanded).
+#
+# This is the single source of truth for BOTH the on-screen rendering and
+# the PDF body, so the two cannot drift apart.  "Resume Improvement
+# Suggestions" is deliberately absent: the dashboard shows the
+# deterministic ImprovementReport in its place, so including it in the
+# PDF would reintroduce a screen/print mismatch.
+ANALYSIS_SECTIONS = (
+    ("Overall Match Summary", "ATS Score Explanation", "\U0001F4CB", True),
+    ("Strong Matches", "Strong Matches", "✅", True),
+    ("Missing Skills & Keywords", "Missing Skills or Keywords", "⚠️", True),
+    ("Tailored Cover Letter", "Tailored Cover Letter", "\U0001F4AC", False),
+    (
+        "Interview Preparation Questions",
+        "Interview Preparation Questions",
+        "\U0001F3A4",
+        False,
+    ),
+)
+
+AI_ACCURACY_WARNING_TITLE = "AI Accuracy Check"
+
+# The dashboard renders this via st.info() when a presented section has no
+# content.  The PDF uses the identical string so the two always agree.
+EMPTY_SECTION_PLACEHOLDER = "No information available."
+
+_AI_ACCURACY_INTRO = (
+    "The deterministic checks below flagged statements in the AI analysis "
+    "that may not be directly supported by your resume or the ATS evidence. "
+    "This is a review warning only — it does not change your ATS score, and "
+    "the AI output below is shown unchanged."
+)
+
+
 def display_resume_improvement_header(
     improvement_report: ImprovementReport,
 ) -> None:
@@ -223,14 +258,122 @@ def display_section(title, content, icon="📌", expanded=True):
             st.info("No information available.")
 
 
+def _finding_lines(validation_result):
+    """
+    Format validator findings as stable plain-text lines.
+    """
+    lines = []
+
+    for finding in validation_result.findings:
+        lines.append(
+            f"- Section: {finding.section} | "
+            f"Reason: {finding.reason} | "
+            f"Statement: {finding.evidence}"
+        )
+
+    return lines
+
+
+def display_ai_accuracy_warning(
+    validation_result=None,
+    validation_error=None,
+) -> bool:
+    """
+    Display the AI accuracy review warning, if there is anything to say.
+
+    Warning only: nothing is blocked, stopped, or rewritten.  Returns
+    True when a warning was rendered, so callers can assert on it.
+    """
+    findings = (
+        list(validation_result.findings)
+        if validation_result is not None
+        else []
+    )
+
+    if not findings and not validation_error:
+        return False
+
+    with st.expander(AI_ACCURACY_WARNING_TITLE, expanded=False):
+        if findings:
+            st.warning(_AI_ACCURACY_INTRO)
+
+            for line in _finding_lines(validation_result):
+                st.markdown(line)
+
+        if validation_error:
+            st.warning(
+                "The AI accuracy check could not be completed: "
+                f"{validation_error}. "
+                "The analysis below is shown unchanged."
+            )
+
+    return True
+
+
+def visible_ai_sections(sections):
+    """
+    Project the parsed sections down to the ones the dashboard presents.
+
+    "Resume Improvement Suggestions" is parsed by the AI but replaced on
+    screen by the deterministic ImprovementReport, so it is never shown.
+    Validating it would raise findings for content the user cannot see.
+    """
+    return {
+        key: sections.get(key, "")
+        for _title, key, _icon, _expanded in ANALYSIS_SECTIONS
+    }
+
+
+def build_report_content(
+    sections,
+    validation_result=None,
+    validation_error=None,
+) -> str:
+    """
+    Build the PDF body from exactly the sections presented on screen.
+
+    Every presented section is always represented.  When a section has
+    no content, the same "No information available." placeholder the
+    dashboard renders is used, so the PDF always mirrors the screen.
+
+    Raw unparsed AI text is deliberately never used as a fallback: it
+    would let content the user never saw appear in the download.
+    """
+    parts = []
+
+    for title, key, icon, _expanded in ANALYSIS_SECTIONS:
+        body = (sections.get(key) or "").strip()
+
+        parts.append(f"{icon} {title}")
+        parts.append(body if body else EMPTY_SECTION_PLACEHOLDER)
+        parts.append("")
+
+    if validation_result is not None and validation_result.findings:
+        parts.append(AI_ACCURACY_WARNING_TITLE)
+        parts.append(_AI_ACCURACY_INTRO)
+        parts.extend(_finding_lines(validation_result))
+        parts.append("")
+
+    if validation_error:
+        parts.append(AI_ACCURACY_WARNING_TITLE)
+        parts.append(
+            "The AI accuracy check could not be completed: "
+            f"{validation_error}."
+        )
+        parts.append("")
+
+    return "\n".join(parts).strip()
+
+
 def display_analysis_dashboard(
     ats_score,
     matched_keywords,
     missing_keywords,
     sections,
-    ai_response,
     improvement_report,
-    category_matches=None
+    category_matches=None,
+    validation_result=None,
+    validation_error=None,
 ):
     st.divider()
 
@@ -318,41 +461,21 @@ As these modules are implemented, the ATS score will become a more comprehensive
     # Detailed Analysis
     # ==========================
 
-    display_section(
-        "Overall Match Summary",
-        sections.get(
-            "ATS Score Explanation"
-        ),
-        "📋",
-        True,
-    )
+    for title, key, icon, expanded in ANALYSIS_SECTIONS:
+        display_section(
+            title,
+            sections.get(key),
+            icon,
+            expanded,
+        )
 
-    display_section(
-        "Strong Matches",
-        sections.get("Strong Matches"),
-        "✅",
-        True
-    )
+    # ==========================
+    # AI Accuracy Check
+    # ==========================
 
-    display_section(
-        "Missing Skills & Keywords",
-        sections.get("Missing Skills or Keywords"),
-        "⚠️",
-        True
-    )
-
-    display_section(
-        "Tailored Cover Letter",
-        sections.get("Tailored Cover Letter"),
-        "💌",
-        False
-    )
-
-    display_section(
-        "Interview Preparation Questions",
-        sections.get("Interview Preparation Questions"),
-        "🎤",
-        False
+    display_ai_accuracy_warning(
+        validation_result,
+        validation_error,
     )
 
     st.divider()
@@ -361,9 +484,19 @@ As these modules are implemented, the ATS score will become a more comprehensive
     # PDF Report
     # ==========================
 
+    # The PDF body is built from the same sections shown above, so the
+    # download can never contain a different AI result than the screen.
+    # Raw unparsed AI text is never used: it would let content the user
+    # never saw appear in the download.
+    report_content = build_report_content(
+        sections,
+        validation_result,
+        validation_error,
+    )
+
     pdf_report = generate_pdf_report(
         title="AI Resume & Cover Letter Optimizer",
-        content=ai_response
+        content=report_content
     )
 
     with st.container(border=True):
