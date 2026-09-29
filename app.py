@@ -1,7 +1,13 @@
 import streamlit as st
 from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
-from ai_client import create_text_generator, resolve_ai_provider
+from ai_client import (
+    DEFAULT_AI_PROVIDER,
+    SUPPORTED_AI_PROVIDERS,
+    TextGenerator,
+    create_text_generator,
+    resolve_ai_provider,
+)
 from ai_validator import validate_ai_sections
 from ats_utils import analyze_resume
 from ats.improvement.improvement_context import ImprovementContext
@@ -15,6 +21,80 @@ from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_styles import RewriteStyle
 
 
+# ---------------------------------------------------------------------------
+# Configuration boundary
+# ---------------------------------------------------------------------------
+#
+# The environment decides the starting point; the session decides what
+# the user picked.  Precedence is therefore
+#
+#     UI selection  >  environment variable  >  provider default
+#
+# Nothing is written back to os.environ, so a session change cannot
+# leak into another browser tab or another run, and the provider
+# classes keep owning the environment half of that precedence.
+
+
+def _resolve_startup_provider() -> tuple[str, str | None]:
+    """
+    The provider the environment selects, plus the error to show when it
+    selects something unsupported.
+
+    resolve_ai_provider() raising on a bad AI_PROVIDER is correct for
+    the library, but at the UI boundary it would abort the entire page
+    with a traceback.  Here the failure becomes a message and the app
+    falls back to the documented default so the rest of the page still
+    works.
+    """
+    try:
+        return resolve_ai_provider(), None
+    except RuntimeError as exc:
+        return DEFAULT_AI_PROVIDER, str(exc)
+
+
+def _effective_model_for(provider: str) -> str:
+    """
+    The model a provider uses when the UI has not chosen one: its own
+    environment variable if set, otherwise its hardcoded default.
+
+    Delegates to create_text_generator() rather than re-reading the
+    environment, so that precedence is defined in exactly one place.
+    """
+    return create_text_generator(provider).model
+
+
+def _build_generator(
+    provider: str,
+    model: str,
+) -> tuple[TextGenerator | None, str | None]:
+    """
+    Build the session's TextGenerator.
+
+    Returns ``(generator, None)`` on success, or ``(None, message)`` when
+    the provider cannot be resolved, so a configuration mistake is
+    reported inside the page instead of escaping to the top of the
+    script.
+    """
+    try:
+        generator = create_text_generator(provider)
+    except RuntimeError as exc:
+        return None, str(exc)
+
+    chosen = model.strip()
+
+    if not chosen:
+        return generator, None
+
+    # Re-instantiate the same class with the model chosen in the UI, so
+    # an explicit model= argument outranks the provider's environment
+    # variable.  create_text_generator() owns provider dispatch and takes
+    # no model argument, and reproducing its provider table here would
+    # silently skip any provider added later.  Every provider reads its
+    # API key from the environment in its own constructor, so nothing is
+    # lost by rebuilding the object.
+    return type(generator)(model=chosen), None
+
+
 st.set_page_config(
     page_title="AI Resume & Cover Letter Optimizer",
     page_icon="📄",
@@ -22,10 +102,75 @@ st.set_page_config(
 )
 apply_custom_styles()
 
+startup_provider, provider_error = _resolve_startup_provider()
+
+with st.sidebar:
+    st.header("How to use")
+    st.write("1. Upload or paste your resume.")
+    st.write("2. Paste the job description.")
+    st.write("3. Click Analyze Resume to run the analysis.")
+    st.write(
+    "4. Review your Resume Match Score, personalized recommendations, "
+    "cover letter, interview questions, and downloadable report."
+    )
+    st.divider()
+
+    st.header("Project Info")
+    rewrite_style = st.selectbox(
+        "Rewrite Style",
+        options=list(RewriteStyle),
+        index=0,
+        help="Choose how AI rewrites resume recommendations.",
+    )
+
+    if provider_error:
+        st.error(
+            f"{provider_error}\n\n"
+            f"Using {DEFAULT_AI_PROVIDER} for this session."
+        )
+
+    with st.expander("AI Settings", expanded=False):
+        st.caption(
+            "Applies to this session only. API keys are read from the "
+            "environment and are never shown here."
+        )
+
+        selected_provider = st.selectbox(
+            "AI Provider",
+            options=list(SUPPORTED_AI_PROVIDERS),
+            index=SUPPORTED_AI_PROVIDERS.index(startup_provider),
+            key="ai_provider",
+        )
+
+        # Re-seed the model field whenever the selected provider
+        # changes, so one provider's model is never carried into another
+        # (switching OpenRouter -> Groq must not keep the OpenRouter
+        # model).  Editing only the model leaves the marker untouched,
+        # which preserves the user's choice.
+        if st.session_state.get("ai_model_for_provider") != selected_provider:
+            st.session_state["ai_model"] = _effective_model_for(
+                selected_provider
+            )
+            st.session_state["ai_model_for_provider"] = selected_provider
+
+        selected_model = st.text_input("Model", key="ai_model")
+
+    st.write("Built with: Python + Streamlit")
+
 # Composition root: the application selects the AI backend once and
 # depends only on the provider/generator contracts from here on.
-ai_provider = resolve_ai_provider()
-text_generator = create_text_generator(ai_provider)
+ai_provider = selected_provider
+
+text_generator, generator_error = _build_generator(ai_provider, selected_model)
+
+if text_generator is None:
+    st.error(
+        f"❌ Unsupported AI provider '{ai_provider}'.\n\n"
+        f"{generator_error}\n\n"
+        "Choose a different provider in the AI Settings panel."
+    )
+    st.stop()
+
 ai_provider_label = f"{ai_provider.title()} ({text_generator.model})"
 
 st.markdown(
@@ -46,27 +191,6 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
-
-with st.sidebar:
-    st.header("How to use")
-    st.write("1. Upload or paste your resume.")
-    st.write("2. Paste the job description.")
-    st.write("3. Click Analyze Resume to run the analysis.")
-    st.write(
-    "4. Review your Resume Match Score, personalized recommendations, "
-    "cover letter, interview questions, and downloadable report."
-    )
-    st.divider()
-
-    st.header("Project Info")
-    rewrite_style = st.selectbox(
-        "Rewrite Style",
-        options=list(RewriteStyle),
-        index=0,
-        help="Choose how AI rewrites resume recommendations.",
-    )
-    st.write(f"AI Provider: {ai_provider_label}")
-    st.write("Built with: Python + Streamlit")
 
 st.markdown("### Start Your Resume Analysis")
 
