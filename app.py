@@ -1,7 +1,7 @@
 import streamlit as st
 from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
-from ai_client import get_ai_response
+from ai_client import OllamaTextGenerator
 from ats_utils import analyze_resume
 from ats.improvement.improvement_context import ImprovementContext
 from ats.improvement.improvement_engine import generate_improvement_report
@@ -211,8 +211,12 @@ if analyze_button:
             job_description
         )
 
+        # Composition root: the application selects the AI backend once and
+        # depends only on the provider/generator contracts from here on.
+        text_generator = OllamaTextGenerator()
+
         rewrite_engine = BatchRewriteEngine(
-            provider=OllamaProvider(),
+            provider=OllamaProvider(text_generator),
             rewrite_style=rewrite_style,
         )
 
@@ -246,7 +250,7 @@ if analyze_button:
             "Analyzing your resume and generating personalized recommendations..."
         ):
             try:
-                ai_response = get_ai_response(prompt)
+                ai_response = text_generator.generate(prompt)
 
                 sections = parse_ai_response(ai_response)
 

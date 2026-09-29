@@ -1,4 +1,4 @@
-from ai_client import get_ai_response
+from ai_client import OllamaTextGenerator, TextGenerator
 
 from .ai_provider import AIProvider
 from .prompt_builder import build_rewrite_prompt
@@ -8,7 +8,18 @@ from .rewrite_models import RewriteRequest, RewriteResult
 class OllamaProvider(AIProvider):
     """
     AI provider backed by a local Ollama model.
+
+    All model communication is delegated to a TextGenerator, so the
+    provider only owns prompt construction and result mapping.
     """
+
+    def __init__(
+        self,
+        generator: TextGenerator | None = None,
+    ):
+        self.generator = (
+            generator if generator is not None else OllamaTextGenerator()
+        )
 
     def rewrite(
         self,
@@ -21,7 +32,7 @@ class OllamaProvider(AIProvider):
         )
 
         try:
-            rewritten_text = get_ai_response(prompt)
+            rewritten_text = self.generator.generate(prompt)
 
             return RewriteResult(
                 success=True,

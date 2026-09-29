@@ -1,12 +1,31 @@
-from unittest.mock import patch
+from ai_client import TextGenerator
 
 from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_models import RewriteRequest
 
-@patch("ats.rewrite.ollama_provider.get_ai_response")
-def test_ollama_provider_success(mock_get_ai_response):
-    mock_get_ai_response.return_value = "Worked on authentication. (Ollama Rewrite)"
-    provider = OllamaProvider()
+
+class _StubGenerator:
+    """Test double for the TextGenerator contract."""
+
+    def __init__(self, response=None, error=None):
+        self._response = response
+        self._error = error
+        self.prompts: list[str] = []
+
+    def generate(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        if self._error is not None:
+            raise self._error
+        return self._response
+
+
+def test_stub_generator_satisfies_text_generator_contract():
+    assert isinstance(_StubGenerator(), TextGenerator)
+
+
+def test_ollama_provider_success():
+    generator = _StubGenerator("Worked on authentication. (Ollama Rewrite)")
+    provider = OllamaProvider(generator)
 
     request = RewriteRequest(
         original_text="Worked on authentication.",
@@ -23,10 +42,10 @@ def test_ollama_provider_success(mock_get_ai_response):
     assert result.notes == []
     assert result.error_message is None
 
-@patch("ats.rewrite.ollama_provider.get_ai_response")
-def test_ollama_provider_failure(mock_get_ai_response):
-    mock_get_ai_response.side_effect = RuntimeError("Ollama model error")
-    provider = OllamaProvider()
+
+def test_ollama_provider_failure():
+    generator = _StubGenerator(error=RuntimeError("Ollama model error"))
+    provider = OllamaProvider(generator)
 
     request = RewriteRequest(
         original_text="Worked on authentication.",
@@ -48,11 +67,10 @@ def test_ollama_provider_failure(mock_get_ai_response):
 # raw_prompt branch tests (TESTS C)
 # ---------------------------------------------------------------------------
 
-@patch("ats.rewrite.ollama_provider.get_ai_response")
-def test_ollama_provider_raw_prompt_sends_original_text_directly(mock_get_ai_response):
-    """When raw_prompt=True, get_ai_response receives original_text unchanged."""
-    mock_get_ai_response.return_value = '[{"id": 1, "rewritten": "Done."}]'
-    provider = OllamaProvider()
+def test_ollama_provider_raw_prompt_sends_original_text_directly():
+    """When raw_prompt=True, the generator receives original_text unchanged."""
+    generator = _StubGenerator('[{"id": 1, "rewritten": "Done."}]')
+    provider = OllamaProvider(generator)
 
     request = RewriteRequest(
         original_text="COMPLETE BATCH PROMPT HERE",
@@ -64,17 +82,16 @@ def test_ollama_provider_raw_prompt_sends_original_text_directly(mock_get_ai_res
     result = provider.rewrite(request)
 
     assert result.success is True
-    # get_ai_response must be called with the raw original_text exactly
-    mock_get_ai_response.assert_called_once_with("COMPLETE BATCH PROMPT HERE")
+    # The generator must be called with the raw original_text exactly
+    assert generator.prompts == ["COMPLETE BATCH PROMPT HERE"]
 
 
-@patch("ats.rewrite.ollama_provider.get_ai_response")
-def test_ollama_provider_raw_prompt_does_not_wrap_with_system_rules(mock_get_ai_response):
+def test_ollama_provider_raw_prompt_does_not_wrap_with_system_rules():
     """When raw_prompt=True, the prompt must NOT be wrapped by build_rewrite_prompt."""
     from ats.rewrite.prompt_constants import REWRITE_SYSTEM_RULES
 
-    mock_get_ai_response.return_value = "response"
-    provider = OllamaProvider()
+    generator = _StubGenerator("response")
+    provider = OllamaProvider(generator)
 
     request = RewriteRequest(
         original_text="COMPLETE BATCH PROMPT HERE",
@@ -85,17 +102,16 @@ def test_ollama_provider_raw_prompt_does_not_wrap_with_system_rules(mock_get_ai_
 
     provider.rewrite(request)
 
-    actual_prompt = mock_get_ai_response.call_args[0][0]
+    actual_prompt = generator.prompts[0]
     assert REWRITE_SYSTEM_RULES not in actual_prompt
 
 
-@patch("ats.rewrite.ollama_provider.get_ai_response")
-def test_ollama_provider_non_raw_prompt_wraps_text(mock_get_ai_response):
-    """When raw_prompt=False (default), get_ai_response receives the built prompt."""
+def test_ollama_provider_non_raw_prompt_wraps_text():
+    """When raw_prompt=False (default), the generator receives the built prompt."""
     from ats.rewrite.prompt_constants import REWRITE_SYSTEM_RULES
 
-    mock_get_ai_response.return_value = "Rewritten text."
-    provider = OllamaProvider()
+    generator = _StubGenerator("Rewritten text.")
+    provider = OllamaProvider(generator)
 
     request = RewriteRequest(
         original_text="Worked on authentication.",
@@ -105,8 +121,34 @@ def test_ollama_provider_non_raw_prompt_wraps_text(mock_get_ai_response):
 
     provider.rewrite(request)
 
-    actual_prompt = mock_get_ai_response.call_args[0][0]
+    actual_prompt = generator.prompts[0]
     # The normal path wraps the text, so REWRITE_SYSTEM_RULES must be present
     assert REWRITE_SYSTEM_RULES in actual_prompt
     # And the original text must appear inside the wrapper
     assert "Worked on authentication." in actual_prompt
+
+
+# ---------------------------------------------------------------------------
+# Provider boundary tests
+# ---------------------------------------------------------------------------
+
+def test_ollama_provider_default_generator_is_ollama_text_generator():
+    from ai_client import OllamaTextGenerator
+
+    provider = OllamaProvider()
+
+    assert isinstance(provider.generator, OllamaTextGenerator)
+
+
+def test_ollama_provider_depends_on_injected_generator():
+    """The provider must not reach for an Ollama-specific global."""
+    generator = _StubGenerator("Injected.")
+    provider = OllamaProvider(generator)
+
+    assert provider.generator is generator
+
+
+def test_ollama_provider_implements_provider_contract():
+    from ats.rewrite.ai_provider import AIProvider
+
+    assert issubclass(OllamaProvider, AIProvider)
