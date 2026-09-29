@@ -12,8 +12,10 @@ exactly how Streamlit hands a previous run's selection back to the next
 one.
 """
 
+import ast
 import os
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -30,6 +32,9 @@ from ai_client import (
     OllamaTextGenerator,
     OpenRouterTextGenerator,
 )
+
+
+APP_PATH = Path(__file__).parents[1] / "app.py"
 
 
 # ---------------------------------------------------------------------------
@@ -63,9 +68,23 @@ class FakeStreamlit:
         self.error_calls = []
         self.info_calls = []
         self.caption_calls = []
+        self.success_calls = []
+        self.warning_calls = []
         self.expander_labels = []
         self.selectbox_calls = []
         self.text_input_calls = []
+
+    def rendered_text(self):
+        """Everything the page would have put on screen."""
+        bodies = (
+            self.markdown_calls
+            + self.error_calls
+            + self.info_calls
+            + self.caption_calls
+            + self.success_calls
+            + self.warning_calls
+        )
+        return "\n".join(str(body) for body in bodies)
 
     # -- page / layout ---------------------------------------------------
 
@@ -124,10 +143,10 @@ class FakeStreamlit:
         self.error_calls.append(body)
 
     def warning(self, body, **kwargs):
-        pass
+        self.warning_calls.append(body)
 
     def success(self, body, **kwargs):
-        pass
+        self.success_calls.append(body)
 
     def stop(self):
         raise StopTest()
@@ -483,6 +502,293 @@ def test_invalid_provider_still_falls_back_to_defaults_for_the_model(run_app):
     )
 
     assert fake.session_state["ai_model"] == DEFAULT_MODEL
+
+
+# ---------------------------------------------------------------------------
+# Configuration status indicator
+# ---------------------------------------------------------------------------
+
+CLOUD_PROVIDERS = (
+    ("groq", "GROQ_API_KEY", "gsk-secret"),
+    ("gemini", "GEMINI_API_KEY", "gemini-secret"),
+    ("openrouter", "OPENROUTER_API_KEY", "sk-or-secret"),
+)
+
+
+def test_ollama_reports_local_configured_without_a_key():
+    import app as app_module
+
+    with patch.dict("os.environ", {}, clear=True):
+        status, configured = app_module._get_provider_configuration_status(
+            "ollama"
+        )
+
+    assert configured is True
+    assert status == "Configured — local Ollama"
+
+
+def test_ollama_status_does_not_require_a_server(monkeypatch):
+    """
+    The status line must be drawable without a reachable backend, so it
+    must not perform any request.
+    """
+    import app as app_module
+
+    with patch("ai_client.requests.post") as post:
+        with patch.dict("os.environ", {}, clear=True):
+            app_module._get_provider_configuration_status("ollama")
+
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("provider,key_env,key_value", CLOUD_PROVIDERS)
+def test_cloud_provider_with_a_key_reports_configured(
+    provider, key_env, key_value
+):
+    import app as app_module
+
+    with patch.dict("os.environ", {key_env: key_value}, clear=True):
+        status, configured = app_module._get_provider_configuration_status(
+            provider
+        )
+
+    assert configured is True
+    assert status == "Configured"
+
+
+@pytest.mark.parametrize("provider,key_env,key_value", CLOUD_PROVIDERS)
+def test_cloud_provider_without_a_key_is_not_configured(
+    provider, key_env, key_value
+):
+    import app as app_module
+
+    with patch.dict("os.environ", {}, clear=True):
+        status, configured = app_module._get_provider_configuration_status(
+            provider
+        )
+
+    assert configured is False
+    assert "API key not configured" in status
+
+
+@pytest.mark.parametrize("provider,key_env,key_value", CLOUD_PROVIDERS)
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+def test_blank_api_key_counts_as_not_configured(
+    provider, key_env, key_value, blank
+):
+    import app as app_module
+
+    with patch.dict("os.environ", {key_env: blank}, clear=True):
+        _status, configured = app_module._get_provider_configuration_status(
+            provider
+        )
+
+    assert configured is False
+
+
+def test_status_names_the_variable_the_user_must_set():
+    """The warning says WHICH variable, never its value."""
+    import app as app_module
+
+    with patch.dict("os.environ", {}, clear=True):
+        status, _configured = app_module._get_provider_configuration_status(
+            "openrouter"
+        )
+
+    assert "OPENROUTER_API_KEY" in status
+
+
+def test_status_never_contains_the_key_value():
+    import app as app_module
+
+    with patch.dict(
+        "os.environ", {"GROQ_API_KEY": "gsk-super-secret"}, clear=True
+    ):
+        status, _configured = app_module._get_provider_configuration_status(
+            "groq"
+        )
+
+    assert "gsk-super-secret" not in status
+    assert "gsk" not in status
+
+
+def test_unknown_provider_degrades_without_raising():
+    """Defensive: a provider with no key mapping must not crash the page."""
+    import app as app_module
+
+    with patch.dict("os.environ", {}, clear=True):
+        status, configured = app_module._get_provider_configuration_status(
+            "not-a-provider"
+        )
+
+    assert isinstance(configured, bool)
+    assert isinstance(status, str)
+
+
+# -- the indicator as rendered -----------------------------------------------
+
+def test_rendered_status_for_configured_cloud_provider(run_app):
+    _app_module, fake = run_app(
+        env={"AI_PROVIDER": "groq", "GROQ_API_KEY": "gsk-secret-value"},
+    )
+
+    assert "Configured" in fake.success_calls[-1]
+    assert fake.warning_calls == []
+
+
+def test_rendered_status_for_unconfigured_cloud_provider(run_app):
+    _app_module, fake = run_app(env={"AI_PROVIDER": "gemini"})
+
+    assert "API key not configured" in fake.warning_calls[-1]
+    assert fake.success_calls == []
+
+
+def test_rendered_status_for_ollama(run_app):
+    _app_module, fake = run_app(env={"AI_PROVIDER": "ollama"})
+
+    assert "Configured — local Ollama" in fake.success_calls[-1]
+
+
+def test_status_follows_a_provider_change(run_app):
+    """
+    The session is on OpenRouter with a key set; switching to Gemini,
+    which has none, must flip the indicator to not configured.
+    """
+    _app_module, fake = run_app(
+        session={
+            "ai_provider": "gemini",
+            "ai_model": "google/model",
+            "ai_model_for_provider": "gemini",
+        },
+        env={
+            "AI_PROVIDER": "openrouter",
+            "OPENROUTER_API_KEY": "sk-or-secret",
+        },
+    )
+
+    assert "API key not configured" in fake.warning_calls[-1]
+    assert fake.success_calls == []
+
+
+def test_status_is_stable_across_a_model_only_change(run_app):
+    """Editing the model must not disturb the provider's status."""
+    _app_module, fake = run_app(
+        session={
+            "ai_provider": "gemini",
+            "ai_model": "google/my-model",
+            "ai_model_for_provider": "gemini",
+        },
+        env={"AI_PROVIDER": "ollama", "GEMINI_API_KEY": "gemini-secret"},
+    )
+
+    assert "Configured" in fake.success_calls[-1]
+    assert fake.warning_calls == []
+
+
+def test_status_lives_inside_the_ai_settings_expander():
+    """
+    Structural: the indicator is drawn while the expander is open, not
+    somewhere else in the sidebar.
+    """
+    source = APP_PATH.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    expander_blocks = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.With)
+        and any(
+            isinstance(item.context_expr, ast.Call)
+            and getattr(item.context_expr.func, "attr", "") == "expander"
+            for item in node.items
+        )
+    ]
+
+    assert expander_blocks
+
+    called = {
+        node.func.attr
+        for node in ast.walk(expander_blocks[0])
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+
+    assert {"selectbox", "text_input", "success", "warning"} <= called
+
+
+def test_api_key_value_never_appears_in_rendered_output(run_app):
+    """
+    The strongest form of the guarantee: with a key set, nothing the page
+    renders contains it, in whole or in part.
+    """
+    secret = "gsk-do-not-print-this-value"
+
+    _app_module, fake = run_app(
+        env={"AI_PROVIDER": "groq", "GROQ_API_KEY": secret},
+    )
+
+    rendered = fake.rendered_text()
+
+    assert secret not in rendered
+    assert "do-not-print" not in rendered
+    assert "gsk-d" not in rendered
+
+
+def test_unconfigured_status_still_never_prints_a_key(run_app):
+    secret = "sk-or-do-not-print-this-value"
+
+    _app_module, fake = run_app(
+        env={
+            "AI_PROVIDER": "openrouter",
+            "OPENROUTER_API_KEY": secret,
+            "GROQ_API_KEY": secret,
+        },
+        session={
+            "ai_provider": "groq",
+            "ai_model": "groq/model",
+            "ai_model_for_provider": "groq",
+        },
+    )
+
+    assert secret not in fake.rendered_text()
+
+
+def test_status_does_not_write_the_key_into_session_state(run_app):
+    secret = "gsk-never-stored"
+
+    _app_module, fake = run_app(
+        env={"AI_PROVIDER": "groq", "GROQ_API_KEY": secret},
+    )
+
+    for value in fake.session_state.values():
+        assert secret not in str(value)
+
+
+def test_status_makes_no_network_call(run_app):
+    import app as app_module
+
+    with patch("ai_client.requests.post") as post:
+        run_app(
+            env={
+                "AI_PROVIDER": "openrouter",
+                "OPENROUTER_API_KEY": "sk-or-test",
+            },
+        )
+
+    post.assert_not_called()
+
+
+def test_status_adds_no_key_input_widget(run_app):
+    _app_module, fake = run_app(
+        env={
+            "AI_PROVIDER": "openrouter",
+            "OPENROUTER_API_KEY": "sk-or-test",
+        },
+    )
+
+    asked = [label for label, _o, _k in fake.selectbox_calls]
+    asked += [label for label, _k in fake.text_input_calls]
+
+    assert asked == ["Rewrite Style", "AI Provider", "Model"]
 
 
 # ---------------------------------------------------------------------------

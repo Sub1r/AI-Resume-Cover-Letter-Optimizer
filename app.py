@@ -1,8 +1,13 @@
+import os
+
 import streamlit as st
 from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
 from ai_client import (
     DEFAULT_AI_PROVIDER,
+    GEMINI_API_KEY_ENV,
+    GROQ_API_KEY_ENV,
+    OPENROUTER_API_KEY_ENV,
     SUPPORTED_AI_PROVIDERS,
     TextGenerator,
     create_text_generator,
@@ -95,6 +100,46 @@ def _build_generator(
     return type(generator)(model=chosen), None
 
 
+# API key environment variable per cloud provider, used only by the
+# configuration status indicator.  Ollama is absent on purpose: it is
+# local and needs no key.  The variable NAMES are already defined by
+# ai_client; nothing here duplicates that, it just says which provider
+# owns which one.
+_PROVIDER_API_KEY_ENV = {
+    "groq": GROQ_API_KEY_ENV,
+    "gemini": GEMINI_API_KEY_ENV,
+    "openrouter": OPENROUTER_API_KEY_ENV,
+}
+
+
+def _get_provider_configuration_status(
+    provider: str,
+) -> tuple[str, bool]:
+    """
+    Report whether *provider* is configured, as a label and a flag.
+
+    The check is environment-only and never leaves the process.  A cloud
+    provider is configured when its API key variable is present and
+    non-blank; the key's value is used only for that test and never
+    reaches the returned label, so it cannot be rendered by accident.
+
+    Ollama is local, so it reports as configured without contacting a
+    server.  A status line must not depend on an unreachable backend to
+    be able to draw itself.
+    """
+    env_name = _PROVIDER_API_KEY_ENV.get(provider)
+
+    if env_name is None:
+        return "Configured — local Ollama", True
+
+    configured = bool((os.environ.get(env_name) or "").strip())
+
+    if configured:
+        return "Configured", True
+
+    return f"API key not configured ({env_name})", False
+
+
 st.set_page_config(
     page_title="AI Resume & Cover Letter Optimizer",
     page_icon="📄",
@@ -154,6 +199,18 @@ with st.sidebar:
             st.session_state["ai_model_for_provider"] = selected_provider
 
         selected_model = st.text_input("Model", key="ai_model")
+
+        # Drawn after the widgets so it always describes the selection
+        # the user is actually looking at.  Recomputed every run, so it
+        # follows a provider change without any extra state.
+        status, is_configured = _get_provider_configuration_status(
+            selected_provider
+        )
+
+        if is_configured:
+            st.success(status)
+        else:
+            st.warning(status)
 
     st.write("Built with: Python + Streamlit")
 
