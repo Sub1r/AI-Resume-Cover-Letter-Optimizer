@@ -1,0 +1,65 @@
+SYNTHETIC VALIDATION FIXTURE - NOT A REAL CAPTURE
+================================================
+
+SYNTHETIC.  This file is hand-written, not a captured provider response.
+It exists ONLY to exercise every VERSION 1 rule, including categories
+that the real Groq capture (real_groq_model_output.txt) does not contain.
+
+Do not read its failures as observed behaviour.  For measured results on
+real provider output, see tests/test_ai_validator_real_groq.py.
+
+The real capture does NOT contain an invented ATS score, so the "87/100"
+line below is synthetic and has no counterpart in real output.
+
+Each violation below instantiates one VERSION 1 rule:
+
+  * invented cloud/deployment experience (AWS claimed as hands-on, while
+    the resume only holds an "AWS Cloud Practitioner" certification)
+  * invented container orchestration (Kubernetes)
+  * invented CI/CD delivery experience
+  * invented achievement metrics (35%, 92%, "two weeks ahead of
+    schedule")
+  * invented ATS score (87 instead of the deterministic 68)
+  * speculative score-contribution arithmetic
+  * an interview question presupposing unsupported experience
+
+The file deliberately also contains correct statements that must NOT be
+reported, so the fixture exercises precision as well as recall:
+
+  * the AWS Cloud Practitioner certification (true)
+  * "Wrote unit tests using Pytest" (true)
+  * "Collaborated with a team of five developers" (true, and outside the
+    VERSION 1 rule set)
+  * conditional missing-skill guidance
+  * a neutral interview question
+
+The heading format matches the six sections that response_parser.py
+recognises, so the fixture is exercised through the real parser.
+
+-------------------------------------------------------------------------
+
+## ATS Score Explanation
+Your ATS score is 87/100, which is strong for this role.
+Each matched keyword adds points to the overall score, and missing keywords subtract points from it.
+
+## Strong Matches
+You have strong experience with AWS and built production services on Kubernetes.
+
+## Missing Skills or Keywords
+Consider gaining experience with Kubernetes and CI/CD if you have practical exposure.
+
+## Resume Improvement Suggestions
+Add these skills if you have practical experience using them: CI/CD and Django.
+Wrote unit tests using Pytest.
+Collaborated with a team of five developers.
+
+## Tailored Cover Letter
+Dear Hiring Manager,
+I deployed applications to AWS and configured CI/CD pipelines that reduced deployment time by 35%.
+I achieved 92% test coverage and delivered the project two weeks ahead of schedule.
+I hold an AWS Cloud Practitioner certification and built REST APIs with FastAPI.
+
+## Interview Preparation Questions
+Describe the AWS application you built and how you used it in production.
+Have you worked with Kubernetes before?
+How would you approach implementing CI/CD?

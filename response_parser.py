@@ -1,3 +1,10 @@
+# Markdown markers that may wrap a section heading.
+# "#" covers "# Heading" / "## Heading"; "*" and "_" cover the bold
+# form ("**Heading**") that Groq emits.  A leading marker is still
+# required, so bare prose matching a section name is not a heading.
+HEADING_MARKERS = "#*_"
+
+
 def parse_ai_response(ai_response):
     sections = {
         "ATS Score Explanation": "",
@@ -17,11 +24,12 @@ def parse_ai_response(ai_response):
     for line in ai_response.splitlines():
         stripped = line.strip()
 
-        # Only treat lines that start with '#' as potential section headings.
-        # This prevents bare prose that happens to match a section name from
-        # accidentally starting a new section inside existing content.
-        if stripped.startswith("#"):
-            cleaned_line = stripped.replace("#", "").strip()
+        # Only treat lines that start with a heading marker as potential
+        # section headings. This prevents bare prose that happens to match
+        # a section name from accidentally starting a new section inside
+        # existing content.
+        if stripped[:1] in HEADING_MARKERS:
+            cleaned_line = stripped.strip(HEADING_MARKERS).strip()
 
             # Legacy alias: some model versions emit "Match Score" instead of
             # the canonical heading.

@@ -1,0 +1,52 @@
+SYNTHETIC VALIDATION FIXTURE - CLEAN OUTPUT
+===========================================
+
+SYNTHETIC.  Hand-written, not a captured provider response.  Companion to
+synthetic_hallucinated_response.txt: every statement here is supported by
+tests/data/sample_resume_backend.txt or by the deterministic ATS result,
+so validation must report nothing.
+
+This is NOT derived from real provider output.  See
+real_groq_model_output.txt for the real capture.
+
+Statements that specifically guard against known false positives:
+
+  * the AWS Cloud Practitioner certification, which the resume really
+    does list.  It must not be reported as an invented technology, and it
+    must not make an AWS deployment claim look supported either.
+  * "Wrote unit tests using Pytest" - the resume lists Pytest and unit
+    tests.
+  * "Collaborated with a team of five developers" - true, and outside
+    the VERSION 1 rule set.
+  * conditional missing-skill guidance, which mentions technologies the
+    candidate lacks by design.
+  * a neutral interview question, which must not be read as a
+    presupposition.
+  * the real deterministic ATS score of 68, and a plain factual
+    statement of it.
+
+-------------------------------------------------------------------------
+
+## ATS Score Explanation
+Your ATS score is 68/100.
+
+## Strong Matches
+You have strong experience with Python and built REST APIs with FastAPI.
+
+## Missing Skills or Keywords
+Consider gaining experience with CI/CD if you have practical exposure.
+
+## Resume Improvement Suggestions
+Add these skills if you have practical experience using them: CI/CD and Django.
+Wrote unit tests using Pytest.
+Collaborated with a team of five developers.
+
+## Tailored Cover Letter
+Dear Hiring Manager,
+I built REST APIs using FastAPI and connected a PostgreSQL database.
+I developed automation scripts that reduced manual work by 40%.
+I hold an AWS Cloud Practitioner certification.
+
+## Interview Preparation Questions
+Have you worked with Kubernetes before?
+How would you approach implementing CI/CD?
