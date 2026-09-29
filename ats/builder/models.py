@@ -118,9 +118,26 @@ class CandidateProfile:
     The profile is the single source of truth for the builder.  A later
     generation step reads this structure; the LLM's role is bounded to
     collecting the facts that land here.
+
+    Field order mirrors the interview order, so reading top to bottom is
+    the order the candidate is asked in.
     """
 
     contact: ProfileContact = field(default_factory=ProfileContact)
+
+    # The role the candidate is aiming at.  Not a fact about their
+    # history, which is why it lives here rather than in ProfileContact.
+    target_role: str = ""
+
+    # Tri-state, and the tri-state is the point:
+    #   None  - not asked yet, or not answered
+    #   True  - has experience, and the entries below are expected
+    #   False - explicitly said they have none
+    # A plain bool default of False would make "never asked" look
+    # identical to "no experience", and an empty resume would be
+    # indistinguishable from a complete one.
+    has_experience: bool | None = None
+
     summary: str = ""
     skills: set[str] = field(default_factory=set)
     soft_skills: set[str] = field(default_factory=set)

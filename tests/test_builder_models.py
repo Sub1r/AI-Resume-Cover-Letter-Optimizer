@@ -95,6 +95,8 @@ def test_profile_certification_fields():
 def test_candidate_profile_fields():
     assert [f.name for f in fields(CandidateProfile)] == [
         "contact",
+        "target_role",
+        "has_experience",
         "summary",
         "skills",
         "soft_skills",
@@ -132,6 +134,7 @@ def test_candidate_profile_defaults_are_empty():
     profile = CandidateProfile()
 
     assert profile.contact == ProfileContact()
+    assert profile.target_role == ""
     assert profile.summary == ""
     assert profile.skills == set()
     assert profile.soft_skills == set()
@@ -141,11 +144,27 @@ def test_candidate_profile_defaults_are_empty():
     assert profile.certifications == []
 
 
+def test_has_experience_defaults_to_none():
+    """
+    Tri-state on purpose.  A plain False would make "never asked" look
+    exactly like "no experience", and completeness could never tell an
+    unstarted interview from a finished one.
+    """
+    assert CandidateProfile().has_experience is None
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_has_experience_accepts_an_explicit_answer(value):
+    assert CandidateProfile(has_experience=value).has_experience is value
+
+
 def test_candidate_profile_contains_every_section():
     profile = CandidateProfile()
 
     for section in (
         "contact",
+        "target_role",
+        "has_experience",
         "summary",
         "skills",
         "soft_skills",
@@ -304,6 +323,8 @@ def test_certification_retains_supplied_values():
 def test_candidate_profile_retains_a_fully_populated_profile():
     profile = CandidateProfile(
         contact=ProfileContact(full_name="Ada Lovelace"),
+        target_role="Backend Developer",
+        has_experience=True,
         summary="Backend developer.",
         skills={"Python"},
         soft_skills={"Communication"},
@@ -314,6 +335,8 @@ def test_candidate_profile_retains_a_fully_populated_profile():
     )
 
     assert profile.contact.full_name == "Ada Lovelace"
+    assert profile.target_role == "Backend Developer"
+    assert profile.has_experience is True
     assert profile.summary == "Backend developer."
     assert profile.skills == {"Python"}
     assert profile.soft_skills == {"Communication"}
