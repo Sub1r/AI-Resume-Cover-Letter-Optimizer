@@ -1,3 +1,4 @@
+import os
 from typing import Protocol, runtime_checkable
 
 import requests
@@ -6,6 +7,10 @@ import requests
 DEFAULT_OLLAMA_URL = "http://localhost:11434/api/generate"
 DEFAULT_MODEL = "llama3.2:3b"
 REQUEST_TIMEOUT = 60
+
+GROQ_API_KEY_ENV = "GROQ_API_KEY"
+DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 
 
 @runtime_checkable
@@ -83,3 +88,113 @@ class OllamaTextGenerator:
             raise RuntimeError(
                 "Unable to connect to Ollama."
             ) from e
+
+
+class GroqTextGenerator:
+    """
+    TextGenerator backed by the Groq chat completions API.
+
+    Follows the same error-handling philosophy as OllamaTextGenerator:
+    transport, HTTP, and payload problems all surface as RuntimeError.
+    The API key is read from the environment unless injected, and is
+    never written to logs or error messages.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str = DEFAULT_GROQ_MODEL,
+        base_url: str = DEFAULT_GROQ_BASE_URL,
+        timeout: int = REQUEST_TIMEOUT,
+    ):
+        self.api_key = (
+            api_key if api_key is not None
+            else os.environ.get(GROQ_API_KEY_ENV)
+        )
+        self.model = model
+        self.base_url = base_url
+        self.timeout = timeout
+
+    @property
+    def endpoint(self) -> str:
+        return f"{self.base_url.rstrip('/')}/chat/completions"
+
+    def generate(self, prompt: str) -> str:
+        if not self.api_key:
+            raise RuntimeError(
+                "Groq API key is missing. "
+                f"Set the {GROQ_API_KEY_ENV} environment variable."
+            )
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+        }
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        print("\n" + "=" * 80)
+        print("PROMPT SENT TO GROQ")
+        print("=" * 80)
+        print(prompt)
+        print("=" * 80)
+
+        try:
+            response = requests.post(
+                self.endpoint,
+                json=payload,
+                headers=headers,
+                timeout=self.timeout
+            )
+
+            if response.status_code != 200:
+                raise RuntimeError(
+                    f"Groq returned status code {response.status_code}."
+                )
+
+            data = response.json()
+
+            print("\n" + "=" * 80)
+            print("RAW RESPONSE FROM GROQ")
+            print("=" * 80)
+            print(data)
+            print("=" * 80)
+
+            text = _extract_groq_text(data)
+
+            if text is None:
+                raise RuntimeError(
+                    "Invalid response received from Groq."
+                )
+
+            return text
+
+        except requests.exceptions.RequestException as e:
+            raise RuntimeError(
+                "Unable to connect to Groq."
+            ) from e
+
+
+def _extract_groq_text(data) -> str | None:
+    """
+    Pull the assistant message text out of a chat completion payload.
+
+    Returns None when the payload does not contain usable content so the
+    caller can report it as an invalid response.
+    """
+    try:
+        choices = data["choices"]
+        content = choices[0]["message"]["content"]
+    except (TypeError, KeyError, IndexError):
+        return None
+
+    if not isinstance(content, str) or not content:
+        return None
+
+    return content
