@@ -29,12 +29,10 @@ Nothing here counts entries or keeps a cursor.
 from __future__ import annotations
 
 from .models import (
+    REPEATABLE_SECTIONS,
+    SECTION_ADDER_NAMES,
     CandidateProfile,
-    ProfileCertification,
     ProfileContact,
-    ProfileEducation,
-    ProfileExperience,
-    ProfileProject,
 )
 from .questions import BOOL, LINES, MULTI, TEXT, BuilderQuestion
 from .session import BuilderSession, record_user_answer
@@ -46,26 +44,11 @@ from .session import BuilderSession, record_user_answer
 #                     job or project this is
 #   contact.*     -> the one sub-object on the profile
 #   anything else -> the profile itself
+#
+# The section -> entry type and creator tables live in models, where the
+# shape of the profile is defined.
 CONTACT_PREFIX = "contact."
 
-# The entry type each repeatable section is made of.  Used to reject a
-# Project passed to an experience question, which would otherwise write
-# the value somewhere real but wrong.
-SECTION_ENTRY_TYPES = {
-    "experiences": ProfileExperience,
-    "education": ProfileEducation,
-    "projects": ProfileProject,
-    "certifications": ProfileCertification,
-}
-
-# The explicit creator for each repeatable section, named here only so
-# the error message can point at the right call.
-SECTION_ADDER_NAMES = {
-    "experiences": "add_experience",
-    "education": "add_education",
-    "projects": "add_project",
-    "certifications": "add_certification",
-}
 
 
 def _field_name(question: BuilderQuestion) -> str:
@@ -96,7 +79,7 @@ def _container(
     if entry is None:
         prefix = question.field_path.split(".", 1)[0]
 
-        if prefix in SECTION_ENTRY_TYPES:
+        if prefix in REPEATABLE_SECTIONS:
             adder = SECTION_ADDER_NAMES[prefix]
 
             raise TypeError(
@@ -111,7 +94,7 @@ def _container(
         return profile
 
     prefix = question.field_path.split(".", 1)[0]
-    expected = SECTION_ENTRY_TYPES.get(prefix)
+    expected = REPEATABLE_SECTIONS.get(prefix)
 
     if expected is None:
         raise TypeError(

@@ -6,10 +6,13 @@ entirely deterministic.
 
 The invariant that matters: no helper in this module writes to
 ``session.profile``.  Moving a candidate's words into a field is an act
-of interpretation, and it belongs in a future ``answers`` layer that can
-be tested for exactly that.  Until that layer exists the profile is
-read-only from here, so the model can never end up owning a fact by
-accident.
+of interpretation, and it belongs in ``answers``, which can be tested
+for exactly that.  The profile is read-only from here, so the model can
+never end up owning a fact by accident.
+
+``current_entry`` is state rather than bookkeeping, and it is the one
+field on this object that has to be meaningful across a Streamlit rerun
+rather than only within a single call.
 
 There is no field-path parser here either.  ``current_field_path`` is
 carried as an opaque string: deciding what a path means is a question
@@ -20,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .models import CandidateProfile
+from .models import CandidateProfile, Entry
 
 
 @dataclass(slots=True)
@@ -40,6 +43,20 @@ class BuilderSession:
     current_field_path: str = ""
     asked: set[str] = field(default_factory=set)
     complete: bool = False
+
+    # The entry being filled in right now - a live ProfileExperience,
+    # ProfileEducation, ProfileProject or ProfileCertification.
+    #
+    # A live object rather than an index or an indexed path on purpose.
+    # Streamlit re-runs the script on every interaction, so whatever
+    # identifies "the second job" has to survive a rerun; an index
+    # stored here would go stale the moment an entry were removed or
+    # reordered, and a path like experiences[1].company would mean
+    # teaching this package a path grammar it has so far refused to
+    # have.  Holding the object itself needs no parsing, cannot point at
+    # a list position that has moved, and is exactly what
+    # answers.apply_answer already takes.
+    current_entry: Entry | None = None
 
 
 def start_session(

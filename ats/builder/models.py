@@ -205,3 +205,32 @@ class CandidateProfile:
         self.certifications.append(entry)
 
         return entry
+
+
+# The four kinds of entry a repeatable section can be made of.
+Entry = (
+    ProfileExperience | ProfileEducation | ProfileProject | ProfileCertification
+)
+
+# The repeatable sections of a profile, and the entry type each holds.
+#
+# This lives here rather than in the flow or the answer layer because it
+# describes the shape of the profile itself.  Two copies of this table
+# would eventually disagree, and they would disagree silently - writing a
+# fact into the wrong list is exactly the failure the builder exists to
+# prevent.
+REPEATABLE_SECTIONS: dict[str, type] = {
+    "experiences": ProfileExperience,
+    "education": ProfileEducation,
+    "projects": ProfileProject,
+    "certifications": ProfileCertification,
+}
+
+# The explicit creator for each repeatable section, named here only so
+# an error message or a flow can point at the right call.
+SECTION_ADDER_NAMES: dict[str, str] = {
+    "experiences": "add_experience",
+    "education": "add_education",
+    "projects": "add_project",
+    "certifications": "add_certification",
+}

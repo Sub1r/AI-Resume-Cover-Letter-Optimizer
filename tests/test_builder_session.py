@@ -40,6 +40,7 @@ def test_builder_session_fields():
         "current_field_path",
         "asked",
         "complete",
+        "current_entry",
     ]
 
 
@@ -51,7 +52,36 @@ def test_builder_session_uses_slots():
         "current_field_path",
         "asked",
         "complete",
+        "current_entry",
     )
+
+
+def test_current_entry_defaults_to_none():
+    """A live entry object, or nothing - never an index or a path."""
+    assert BuilderSession().current_entry is None
+
+
+def test_current_entry_holds_a_live_entry_object():
+    session = start_session()
+    entry = session.profile.add_experience()
+
+    session.current_entry = entry
+
+    assert session.current_entry is entry
+
+
+def test_current_entry_survives_a_copy_of_the_session():
+    """
+    The reason this field exists: Streamlit re-runs the script and hands
+    the session back, and the entry must still be the same object.
+    """
+    import copy
+
+    session = start_session()
+    entry = session.profile.add_experience()
+    session.current_entry = entry
+
+    assert copy.copy(session).current_entry is entry
 
 
 def test_candidate_profile_does_not_use_slots():
