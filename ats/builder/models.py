@@ -54,15 +54,24 @@ class ProfileExperience:
     start_date: str = ""
     end_date: str = ""
 
-    # True when the candidate said they still hold the role.  Kept
-    # alongside end_date because "I still work there" is what a person
-    # says, and rendering it truthfully requires knowing it separately
-    # from the absence of an end date.
-    is_current: bool = False
+    # Tri-state, for the same reason as CandidateProfile.has_experience:
+    #   None  - not asked, or not answered
+    #   True  - the candidate said they still hold the role
+    #   False - the candidate said they have left it
+    # A plain False would record "never asked" as "explicitly left",
+    # which is a fact the candidate never gave.  Combined with an empty
+    # end_date it is the only thing that can say whether a role is
+    # current, so a False default would let the renderer state something
+    # untrue.
+    is_current: bool | None = None
 
     location: str = ""
     bullets: list[str] = field(default_factory=list)
-    technologies: set[str] = field(default_factory=set)
+
+    # A list, not a set.  The candidate chose this order, and a resume
+    # has to render it back in that order; a set would discard it and
+    # make the rendered document depend on hash ordering.
+    technologies: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -90,7 +99,7 @@ class ProfileProject:
     role: str = ""
     start_date: str = ""
     end_date: str = ""
-    technologies: set[str] = field(default_factory=set)
+    technologies: list[str] = field(default_factory=list)
     link: str = ""
     bullets: list[str] = field(default_factory=list)
 
@@ -139,9 +148,60 @@ class CandidateProfile:
     has_experience: bool | None = None
 
     summary: str = ""
-    skills: set[str] = field(default_factory=set)
-    soft_skills: set[str] = field(default_factory=set)
+
+    # Lists, not sets: see ProfileExperience.technologies.  Order is a
+    # fact about what the candidate said, so it is preserved rather than
+    # discarded at collection time.
+    skills: list[str] = field(default_factory=list)
+    soft_skills: list[str] = field(default_factory=list)
     experiences: list[ProfileExperience] = field(default_factory=list)
     projects: list[ProfileProject] = field(default_factory=list)
     education: list[ProfileEducation] = field(default_factory=list)
     certifications: list[ProfileCertification] = field(default_factory=list)
+
+    # Explicit entry creation.
+    #
+    # These exist so that adding a job, project, qualification or
+    # credential is always a visible act by the caller.  The answer
+    # layer must never create an entry on its own: a list that grew
+    # invisibly during answer application would make "which job was
+    # that?" depend on the order questions happened to arrive in, and
+    # the candidate could not be shown a list they did not know they
+    # had started building.
+
+    def add_experience(self) -> ProfileExperience:
+        """
+        Append a blank experience and return it, so the caller can fill
+        it in and then refer to that specific entry.
+        """
+        entry = ProfileExperience()
+        self.experiences.append(entry)
+
+        return entry
+
+    def add_education(self) -> ProfileEducation:
+        """
+        Append a blank education entry and return it.
+        """
+        entry = ProfileEducation()
+        self.education.append(entry)
+
+        return entry
+
+    def add_project(self) -> ProfileProject:
+        """
+        Append a blank project and return it.
+        """
+        entry = ProfileProject()
+        self.projects.append(entry)
+
+        return entry
+
+    def add_certification(self) -> ProfileCertification:
+        """
+        Append a blank certification and return it.
+        """
+        entry = ProfileCertification()
+        self.certifications.append(entry)
+
+        return entry

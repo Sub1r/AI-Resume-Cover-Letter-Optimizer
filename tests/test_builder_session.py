@@ -101,9 +101,9 @@ def test_start_session_gives_each_call_its_own_profile():
 
     assert first.profile is not second.profile
 
-    first.profile.skills.add("python")
+    first.profile.skills.append("python")
 
-    assert second.profile.skills == set()
+    assert second.profile.skills == []
 
 
 def test_start_session_does_not_copy_a_passed_profile():

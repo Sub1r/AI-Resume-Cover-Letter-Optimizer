@@ -118,8 +118,13 @@ def test_item_model_defaults_are_empty(model):
     for field in fields(item):
         value = getattr(item, field.name)
 
-        # Empty means the type's own empty value. Nothing defaults to
-        # None, so a caller never has to guard an unset field.
+        # Empty means the type's own empty value.  The one exception is
+        # a tri-state bool, where None is the meaningful "not answered"
+        # rather than a missing value.
+        if field.name == "is_current":
+            assert value is None, field.name
+            continue
+
         assert value is not None, field.name
 
         if isinstance(value, (list, set, dict)):
@@ -136,8 +141,8 @@ def test_candidate_profile_defaults_are_empty():
     assert profile.contact == ProfileContact()
     assert profile.target_role == ""
     assert profile.summary == ""
-    assert profile.skills == set()
-    assert profile.soft_skills == set()
+    assert profile.skills == []
+    assert profile.soft_skills == []
     assert profile.experiences == []
     assert profile.projects == []
     assert profile.education == []
@@ -176,8 +181,26 @@ def test_candidate_profile_contains_every_section():
         assert hasattr(profile, section)
 
 
-def test_is_current_defaults_to_false():
-    assert ProfileExperience().is_current is False
+def test_is_current_defaults_to_none():
+    """
+    Tri-state, for the same reason as has_experience.  A False default
+    would record "never asked" as "explicitly left this job", which is a
+    fact the candidate never gave.
+    """
+    assert ProfileExperience().is_current is None
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_is_current_retains_an_explicit_answer(value):
+    experience = ProfileExperience(is_current=value)
+
+    assert experience.is_current is value
+
+
+def test_is_current_keeps_none_when_not_supplied():
+    experience = ProfileExperience(company="Acme")
+
+    assert experience.is_current is None
 
 
 # ---------------------------------------------------------------------------
@@ -188,17 +211,34 @@ def test_candidate_profile_instances_do_not_share_collections():
     first = CandidateProfile()
     second = CandidateProfile()
 
-    first.skills.add("python")
+    first.skills.append("python")
+    first.soft_skills.append("Communication")
     first.experiences.append(ProfileExperience(company="Acme"))
     first.education.append(ProfileEducation(degree="BS"))
     first.projects.append(ProfileProject(name="app"))
     first.certifications.append(ProfileCertification(name="AWS"))
 
-    assert second.skills == set()
+    assert second.skills == []
+    assert second.soft_skills == []
     assert second.experiences == []
     assert second.education == []
     assert second.projects == []
     assert second.certifications == []
+
+
+def test_collection_fields_are_lists_not_sets():
+    """
+    Ordering is a fact about what the candidate said.  A set would
+    discard it, and the rendered resume would depend on hash ordering.
+    """
+    profile = CandidateProfile()
+    experience = ProfileExperience()
+    project = ProfileProject()
+
+    assert isinstance(profile.skills, list)
+    assert isinstance(profile.soft_skills, list)
+    assert isinstance(experience.technologies, list)
+    assert isinstance(project.technologies, list)
 
 
 def test_candidate_profile_contacts_are_not_shared():
@@ -215,10 +255,10 @@ def test_experience_collections_are_not_shared():
     second = ProfileExperience()
 
     first.bullets.append("Shipped a service")
-    first.technologies.add("Python")
+    first.technologies.append("Python")
 
     assert second.bullets == []
-    assert second.technologies == set()
+    assert second.technologies == []
 
 
 def test_project_collections_are_not_shared():
@@ -226,10 +266,10 @@ def test_project_collections_are_not_shared():
     second = ProfileProject()
 
     first.bullets.append("Built it")
-    first.technologies.add("Docker")
+    first.technologies.append("Docker")
 
     assert second.bullets == []
-    assert second.technologies == set()
+    assert second.technologies == []
 
 
 # ---------------------------------------------------------------------------
@@ -263,14 +303,14 @@ def test_experience_retains_supplied_values():
         is_current=True,
         location="Remote",
         bullets=["Cut API latency by 40%"],
-        technologies={"Python", "FastAPI"},
+        technologies=["Python", "FastAPI"],
     )
 
     assert experience.company == "Acme"
     assert experience.role == "Backend Developer"
     assert experience.is_current is True
     assert experience.bullets == ["Cut API latency by 40%"]
-    assert experience.technologies == {"Python", "FastAPI"}
+    assert experience.technologies == ["Python", "FastAPI"]
 
 
 def test_education_retains_supplied_values():
@@ -296,7 +336,7 @@ def test_project_retains_supplied_values():
         role="Solo developer",
         start_date="2024",
         end_date="2024",
-        technologies={"Python"},
+        technologies=["Python"],
         link="github.example/ada/task-manager",
         bullets=["Built CRUD endpoints"],
     )
@@ -326,8 +366,8 @@ def test_candidate_profile_retains_a_fully_populated_profile():
         target_role="Backend Developer",
         has_experience=True,
         summary="Backend developer.",
-        skills={"Python"},
-        soft_skills={"Communication"},
+        skills=["Python"],
+        soft_skills=["Communication"],
         experiences=[ProfileExperience(company="Acme")],
         projects=[ProfileProject(name="Task Manager")],
         education=[ProfileEducation(degree="BS")],
@@ -338,8 +378,8 @@ def test_candidate_profile_retains_a_fully_populated_profile():
     assert profile.target_role == "Backend Developer"
     assert profile.has_experience is True
     assert profile.summary == "Backend developer."
-    assert profile.skills == {"Python"}
-    assert profile.soft_skills == {"Communication"}
+    assert profile.skills == ["Python"]
+    assert profile.soft_skills == ["Communication"]
     assert len(profile.experiences) == 1
     assert len(profile.projects) == 1
     assert len(profile.education) == 1
@@ -454,6 +494,107 @@ def test_builder_experience_is_structurally_duck_type_compatible():
 
     assert numeric == 3
     assert non_numeric == 0
+
+
+# ---------------------------------------------------------------------------
+# Explicit entry creation
+# ---------------------------------------------------------------------------
+
+ADDERS = (
+    ("add_experience", "experiences", ProfileExperience),
+    ("add_education", "education", ProfileEducation),
+    ("add_project", "projects", ProfileProject),
+    ("add_certification", "certifications", ProfileCertification),
+)
+
+
+@pytest.mark.parametrize("method,attribute,model", ADDERS)
+def test_adders_append_and_return_a_new_entry(method, attribute, model):
+    profile = CandidateProfile()
+
+    entry = getattr(profile, method)()
+
+    assert isinstance(entry, model)
+    assert getattr(profile, attribute) == [entry]
+
+
+@pytest.mark.parametrize("method,attribute,model", ADDERS)
+def test_adders_return_the_entry_that_was_appended(method, attribute, model):
+    """
+    Identity, not just equality: the caller has to be able to hand the
+    exact object to apply_answer and have it land in the right place.
+    """
+    profile = CandidateProfile()
+
+    entry = getattr(profile, method)()
+
+    assert getattr(profile, attribute)[0] is entry
+
+
+@pytest.mark.parametrize("method,attribute,model", ADDERS)
+def test_adders_return_blank_entries(method, attribute, model):
+    profile = CandidateProfile()
+
+    entry = getattr(profile, method)()
+
+    assert entry == model()
+
+
+@pytest.mark.parametrize("method,attribute,model", ADDERS)
+def test_adders_do_not_reuse_entries(method, attribute, model):
+    profile = CandidateProfile()
+
+    first = getattr(profile, method)()
+    second = getattr(profile, method)()
+
+    assert first is not second
+    assert len(getattr(profile, attribute)) == 2
+
+
+def test_adders_append_rather_than_replace():
+    profile = CandidateProfile()
+
+    profile.add_experience()
+    profile.add_experience()
+    profile.add_project()
+
+    assert len(profile.experiences) == 2
+    assert len(profile.projects) == 1
+    assert len(profile.education) == 0
+    assert len(profile.certifications) == 0
+
+
+def test_adders_do_not_touch_other_sections():
+    profile = CandidateProfile()
+
+    profile.add_experience()
+
+    assert profile.projects == []
+    assert profile.education == []
+    assert profile.certifications == []
+
+
+def test_a_new_entry_does_not_share_collections_with_the_next():
+    profile = CandidateProfile()
+
+    first = profile.add_experience()
+    second = profile.add_experience()
+
+    first.technologies.append("Python")
+    first.bullets.append("Shipped it")
+
+    assert second.technologies == []
+    assert second.bullets == []
+
+
+def test_adding_does_not_mutate_an_existing_entry():
+    profile = CandidateProfile()
+    first = profile.add_experience()
+    first.company = "Acme"
+
+    profile.add_experience()
+
+    assert first.company == "Acme"
 
 
 # ---------------------------------------------------------------------------

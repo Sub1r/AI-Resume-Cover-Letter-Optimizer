@@ -16,8 +16,14 @@ Layers, in the order they are meant to be read:
   * ``session``     - what has been asked, what has been said
   * ``questions``   - the ordered interview specification
   * ``completeness``- what is still required, judged deterministically
+  * ``answers``     - a raw answer written to the field it belongs to
+
+``answers`` is the only module that writes to a profile.  The session
+helpers stay pure bookkeeping, and the profile is not a place the model
+gets to edit.
 """
 
+from .answers import apply_answer
 from .completeness import profile_is_complete, profile_missing_fields
 from .models import (
     CandidateProfile,
@@ -28,7 +34,11 @@ from .models import (
     ProfileProject,
 )
 from .questions import (
+    BOOL,
     BUILDER_QUESTIONS,
+    LINES,
+    MULTI,
+    TEXT,
     BuilderQuestion,
     question_for,
 )
@@ -42,15 +52,20 @@ from .session import (
 )
 
 __all__ = [
+    "BOOL",
     "BUILDER_QUESTIONS",
     "BuilderQuestion",
     "BuilderSession",
     "CandidateProfile",
+    "LINES",
+    "MULTI",
     "ProfileCertification",
     "ProfileContact",
     "ProfileEducation",
     "ProfileExperience",
     "ProfileProject",
+    "TEXT",
+    "apply_answer",
     "mark_complete",
     "mark_question_asked",
     "profile_is_complete",

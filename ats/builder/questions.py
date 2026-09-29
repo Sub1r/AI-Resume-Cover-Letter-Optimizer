@@ -50,6 +50,23 @@ SECTIONS = (
     SECTION_CERTIFICATIONS,
 )
 
+# How a raw answer is turned into the field's value.
+#
+# These are declared here, beside the question, rather than hidden in a
+# lookup table inside the answer layer.  A conversion is a decision, and
+# the file that describes the interview is where a reviewer should be
+# able to see every decision at once.
+#
+# Deliberately absent: any kind that guesses meaning.  There is no
+# "interpret", no "summarise", and no "extract facts" - the split below
+# is the whole of the transformation the application is allowed to do.
+TEXT = "text"
+MULTI = "multi"
+LINES = "lines"
+BOOL = "bool"
+
+VALUE_KINDS = (TEXT, MULTI, LINES, BOOL)
+
 
 @dataclass(frozen=True, slots=True)
 class BuilderQuestion:
@@ -66,12 +83,18 @@ class BuilderQuestion:
     section, so ``education.degree`` is now required of them; a
     candidate with no education entries at all is never asked it.
     ``completeness.profile_missing_fields`` is where that rule lives.
+
+    ``value_kind`` declares how a raw answer becomes a stored value, so
+    the conversion is visible in the specification rather than buried in
+    the answer layer.  See the ``TEXT``/``MULTI``/``LINES``/``BOOL``
+    constants above.
     """
 
     field_path: str
     question: str
     required: bool
     section: str
+    value_kind: str
 
 
 BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
@@ -81,36 +104,42 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "What is your full name?",
         True,
         SECTION_PERSONAL,
+        TEXT,
     ),
     BuilderQuestion(
         "contact.email",
         "What email address should we use?",
         True,
         SECTION_PERSONAL,
+        TEXT,
     ),
     BuilderQuestion(
         "contact.phone",
         "Do you want a phone number on the resume?",
         False,
         SECTION_PERSONAL,
+        TEXT,
     ),
     BuilderQuestion(
         "contact.location",
         "What city and country are you based in?",
         False,
         SECTION_PERSONAL,
+        TEXT,
     ),
     BuilderQuestion(
         "contact.linkedin",
         "Do you have a LinkedIn profile to include?",
         False,
         SECTION_PERSONAL,
+        TEXT,
     ),
     BuilderQuestion(
         "contact.website",
         "Do you have a portfolio or website to include?",
         False,
         SECTION_PERSONAL,
+        TEXT,
     ),
 
     # 2. Target role -----------------------------------------------------
@@ -119,46 +148,61 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "What job title are you targeting?",
         True,
         SECTION_TARGET_ROLE,
+        TEXT,
     ),
 
     # 3. Work experience -------------------------------------------------
     # The yes/no first: it is what lets completeness accept "no
     # experience" as a finished answer rather than a gap.
+    #
+    # BOOL, not TEXT.  Whether someone has work experience is not
+    # something the application may work out from a sentence, so the
+    # answer has to arrive as a real bool from an explicit choice.  A
+    # string here is a bug, not a value to be interpreted.
     BuilderQuestion(
         "has_experience",
         "Do you have any work experience to include?",
         True,
         SECTION_EXPERIENCE,
+        BOOL,
     ),
     BuilderQuestion(
         "experiences.company",
         "Which company did you work for?",
         True,
         SECTION_EXPERIENCE,
+        TEXT,
     ),
     BuilderQuestion(
         "experiences.role",
         "What was your role there?",
         True,
         SECTION_EXPERIENCE,
+        TEXT,
     ),
     BuilderQuestion(
         "experiences.location",
         "Where was that job based?",
         False,
         SECTION_EXPERIENCE,
+        TEXT,
     ),
     BuilderQuestion(
         "experiences.start_date",
         "When did you start?",
         True,
         SECTION_EXPERIENCE,
+        TEXT,
     ),
+    # Same reasoning as has_experience: "are you still there" is a
+    # yes/no, and the profile stores it tri-state precisely so that an
+    # unanswered question is not recorded as a "no".
     BuilderQuestion(
         "experiences.is_current",
         "Are you still working there?",
         True,
         SECTION_EXPERIENCE,
+        BOOL,
     ),
     # Only meaningful for a past role, so optional.  Required=True on
     # end_date would make every current job permanently incomplete.
@@ -167,6 +211,7 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "When did you leave?",
         False,
         SECTION_EXPERIENCE,
+        TEXT,
     ),
     BuilderQuestion(
         "experiences.bullets",
@@ -174,12 +219,14 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "things you accomplished and how you did them.",
         True,
         SECTION_EXPERIENCE,
+        LINES,
     ),
     BuilderQuestion(
         "experiences.technologies",
         "Which technologies did you use in that job?",
         False,
         SECTION_EXPERIENCE,
+        MULTI,
     ),
 
     # 4. Education -------------------------------------------------------
@@ -188,36 +235,42 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "Which school or university did you attend?",
         True,
         SECTION_EDUCATION,
+        TEXT,
     ),
     BuilderQuestion(
         "education.degree",
         "What did you study, and what qualification did you get?",
         True,
         SECTION_EDUCATION,
+        TEXT,
     ),
     BuilderQuestion(
         "education.field_of_study",
         "What was your field of study?",
         False,
         SECTION_EDUCATION,
+        TEXT,
     ),
     BuilderQuestion(
         "education.start_date",
         "When did you start studying?",
         False,
         SECTION_EDUCATION,
+        TEXT,
     ),
     BuilderQuestion(
         "education.end_date",
         "When did you finish?",
         False,
         SECTION_EDUCATION,
+        TEXT,
     ),
     BuilderQuestion(
         "education.grade",
         "Do you want a grade or GPA on the resume?",
         False,
         SECTION_EDUCATION,
+        TEXT,
     ),
 
     # 5. Projects --------------------------------------------------------
@@ -226,12 +279,14 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "What is the project called?",
         True,
         SECTION_PROJECTS,
+        TEXT,
     ),
     BuilderQuestion(
         "projects.description",
         "What does the project do?",
         True,
         SECTION_PROJECTS,
+        TEXT,
     ),
     BuilderQuestion(
         # bullets, not role.  "What did you contribute" is a question
@@ -245,18 +300,21 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "a few things you built or accomplished.",
         False,
         SECTION_PROJECTS,
+        LINES,
     ),
     BuilderQuestion(
         "projects.technologies",
         "Which technologies did you build it with?",
         False,
         SECTION_PROJECTS,
+        MULTI,
     ),
     BuilderQuestion(
         "projects.link",
         "Is there a link to the project?",
         False,
         SECTION_PROJECTS,
+        TEXT,
     ),
 
     # 6. Skills ----------------------------------------------------------
@@ -265,12 +323,14 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "Which technical skills do you want to highlight?",
         True,
         SECTION_SKILLS,
+        MULTI,
     ),
     BuilderQuestion(
         "soft_skills",
         "Do any soft skills stand out, like mentoring or communication?",
         False,
         SECTION_SKILLS,
+        MULTI,
     ),
 
     # 7. Certifications --------------------------------------------------
@@ -279,24 +339,28 @@ BUILDER_QUESTIONS: tuple[BuilderQuestion, ...] = (
         "What is the name of the certification?",
         True,
         SECTION_CERTIFICATIONS,
+        TEXT,
     ),
     BuilderQuestion(
         "certifications.issuer",
         "Who issued it?",
         False,
         SECTION_CERTIFICATIONS,
+        TEXT,
     ),
     BuilderQuestion(
         "certifications.issued_date",
         "When did you get it?",
         False,
         SECTION_CERTIFICATIONS,
+        TEXT,
     ),
     BuilderQuestion(
         "certifications.credential_id",
         "Is there a credential ID you want to list?",
         False,
         SECTION_CERTIFICATIONS,
+        TEXT,
     ),
 )
 

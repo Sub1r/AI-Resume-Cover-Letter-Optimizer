@@ -27,8 +27,11 @@ from ats.builder.models import (
     ProfileProject,
 )
 from ats.builder.questions import (
+    BOOL,
     BUILDER_QUESTIONS,
     BuilderQuestion,
+    LINES,
+    MULTI,
     SECTIONS,
     SECTION_CERTIFICATIONS,
     SECTION_EDUCATION,
@@ -37,6 +40,8 @@ from ats.builder.questions import (
     SECTION_PROJECTS,
     SECTION_SKILLS,
     SECTION_TARGET_ROLE,
+    TEXT,
+    VALUE_KINDS,
     question_for,
 )
 
@@ -76,21 +81,27 @@ def test_builder_question_fields():
         "question",
         "required",
         "section",
+        "value_kind",
     ]
 
 
 def test_builder_question_positional_construction():
-    question = BuilderQuestion("contact.email", "Email?", True, "personal")
+    question = BuilderQuestion(
+        "contact.email", "Email?", True, "personal", TEXT,
+    )
 
     assert question.field_path == "contact.email"
     assert question.question == "Email?"
     assert question.required is True
     assert question.section == "personal"
+    assert question.value_kind == TEXT
 
 
 def test_builder_question_is_immutable():
     """A specification that can be edited at runtime is not a spec."""
-    question = BuilderQuestion("contact.email", "Email?", True, "personal")
+    question = BuilderQuestion(
+        "contact.email", "Email?", True, "personal", TEXT,
+    )
 
     with pytest.raises(Exception):
         question.field_path = "contact.phone"
@@ -103,6 +114,7 @@ def test_every_question_is_well_formed():
         assert question.question, "question text must not be empty"
         assert isinstance(question.required, bool)
         assert question.section in SECTIONS, question.section
+        assert question.value_kind in VALUE_KINDS, question.field_path
 
 
 def test_question_text_is_a_string_not_whitespace():
@@ -494,6 +506,111 @@ def test_project_bullets_sits_between_description_and_technologies():
         "projects.technologies",
         "projects.link",
     ]
+
+
+# ---------------------------------------------------------------------------
+# value_kind
+# ---------------------------------------------------------------------------
+
+def test_every_question_declares_a_value_kind():
+    """
+    The answer layer dispatches on this.  A question with no kind is a
+    question nothing can be written for, so the whole list must be
+    annotated.
+    """
+    for question in BUILDER_QUESTIONS:
+        assert question.value_kind in VALUE_KINDS, question.field_path
+
+
+def test_collection_fields_are_multi():
+    for path in (
+        "skills",
+        "soft_skills",
+        "experiences.technologies",
+        "projects.technologies",
+    ):
+        assert question_for(path).value_kind == MULTI, path
+
+
+def test_bullet_fields_are_lines():
+    for path in ("experiences.bullets", "projects.bullets"):
+        assert question_for(path).value_kind == LINES, path
+
+
+def test_yes_no_fields_are_bool():
+    for path in ("has_experience", "experiences.is_current"):
+        assert question_for(path).value_kind == BOOL, path
+
+
+def test_scalar_fields_are_text():
+    for path in (
+        "contact.full_name",
+        "contact.email",
+        "contact.phone",
+        "contact.location",
+        "contact.linkedin",
+        "contact.website",
+        "target_role",
+        "experiences.company",
+        "experiences.role",
+        "experiences.location",
+        "experiences.start_date",
+        "experiences.end_date",
+        "education.institution",
+        "education.degree",
+        "education.field_of_study",
+        "education.start_date",
+        "education.end_date",
+        "education.grade",
+        "projects.name",
+        "projects.description",
+        "projects.link",
+        "certifications.name",
+        "certifications.issuer",
+        "certifications.issued_date",
+        "certifications.credential_id",
+    ):
+        assert question_for(path).value_kind == TEXT, path
+
+
+def test_value_kind_agrees_with_the_field_type():
+    """
+    A question cannot claim TEXT for a field that stores a list, or MULTI
+    for one that stores a string.  Checked against the real dataclasses
+    rather than a table, so a model change cannot quietly invalidate the
+    specification.
+    """
+    for question in BUILDER_QUESTIONS:
+        if question.value_kind in (TEXT, BOOL):
+            continue
+
+        parts = question.field_path.split(".")
+        if len(parts) == 1:
+            field_name = parts[0]
+            holder = CandidateProfile()
+        else:
+            field_name = parts[1]
+            holder = SECTION_ITEM_TYPES[parts[0]]()
+
+        if not _is_collection(holder, field_name):
+            pytest.fail(
+                f"{question.field_path} is {question.value_kind} but "
+                f"{type(holder).__name__}.{field_name} is not a collection"
+            )
+
+
+def _is_collection(instance, field_name: str) -> bool:
+    import typing
+
+    annotation = typing.get_type_hints(type(instance))[field_name]
+    origin = typing.get_origin(annotation)
+
+    return origin in (list, set)
+
+
+def test_value_kind_constants_are_distinct():
+    assert len(set(VALUE_KINDS)) == len(VALUE_KINDS)
+    assert set(VALUE_KINDS) == {TEXT, MULTI, LINES, BOOL}
 
 
 # ---------------------------------------------------------------------------

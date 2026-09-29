@@ -151,7 +151,7 @@ def test_leaving_education_optional_fields_blank_passes(attribute):
 
 @pytest.mark.parametrize("attribute", ["link", "role", "technologies"])
 def test_leaving_project_optional_fields_blank_passes(attribute):
-    assert getattr(ProfileProject(), attribute) in ("", set())
+    assert getattr(ProfileProject(), attribute) in ("", [])
 
     profile = minimal_complete_profile()
     profile.projects = [ProfileProject(name="App", description="Does things")]
