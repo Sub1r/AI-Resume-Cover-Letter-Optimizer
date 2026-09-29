@@ -18,12 +18,17 @@ DEFAULT_GEMINI_BASE_URL = (
 )
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
+OPENROUTER_API_KEY_ENV = "OPENROUTER_API_KEY"
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct"
+
 AI_PROVIDER_ENV = "AI_PROVIDER"
 DEFAULT_AI_PROVIDER = "ollama"
-SUPPORTED_AI_PROVIDERS = ("ollama", "groq", "gemini")
+SUPPORTED_AI_PROVIDERS = ("ollama", "groq", "gemini", "openrouter")
 
 
 @runtime_checkable
+
 class TextGenerator(Protocol):
     """
     Contract for the single raw prompt-in / text-out AI operation the
@@ -326,9 +331,128 @@ def _extract_gemini_text(data) -> str | None:
     return content
 
 
+def _extract_chat_completion_text(data) -> str | None:
+    """
+    Pull the assistant message text out of an OpenAI-compatible chat
+    completion payload.
+
+    Shared by the OpenAI-compatible backends.  Returns None when the
+    payload does not contain usable content so the caller can report it
+    as an invalid response.
+    """
+    try:
+        choices = data["choices"]
+        content = choices[0]["message"]["content"]
+    except (TypeError, KeyError, IndexError):
+        return None
+
+    if not isinstance(content, str) or not content:
+        return None
+
+    return content
+
+
+class OpenRouterTextGenerator:
+    """
+    TextGenerator backed by the OpenRouter chat completions API.
+
+    OpenRouter exposes an OpenAI-compatible /chat/completions endpoint,
+    so this provider speaks the same protocol and payload shape as
+    GroqTextGenerator and GeminiTextGenerator over plain requests, with
+    no vendor SDK.
+
+    Error handling follows the same philosophy as the other providers:
+    transport, HTTP, and payload problems all surface as RuntimeError.
+    The API key is read from the environment unless injected, and is
+    never written to logs or error messages.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str = DEFAULT_OPENROUTER_MODEL,
+        base_url: str = DEFAULT_OPENROUTER_BASE_URL,
+        timeout: int = REQUEST_TIMEOUT,
+    ):
+        self.api_key = (
+            api_key if api_key is not None
+            else os.environ.get(OPENROUTER_API_KEY_ENV)
+        )
+        self.model = model
+        self.base_url = base_url
+        self.timeout = timeout
+
+    @property
+    def endpoint(self) -> str:
+        return f"{self.base_url.rstrip('/')}/chat/completions"
+
+    def generate(self, prompt: str) -> str:
+        if not self.api_key:
+            raise RuntimeError(
+                "OpenRouter API key is missing. "
+                f"Set the {OPENROUTER_API_KEY_ENV} environment variable."
+            )
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+        }
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        print("\n" + "=" * 80)
+        print("PROMPT SENT TO OPENROUTER")
+        print("=" * 80)
+        print(prompt)
+        print("=" * 80)
+
+        try:
+            response = requests.post(
+                self.endpoint,
+                json=payload,
+                headers=headers,
+                timeout=self.timeout
+            )
+
+            if response.status_code != 200:
+                raise RuntimeError(
+                    f"OpenRouter returned status code "
+                    f"{response.status_code}."
+                )
+
+            data = response.json()
+
+            print("\n" + "=" * 80)
+            print("RAW RESPONSE FROM OPENROUTER")
+            print("=" * 80)
+            print(data)
+            print("=" * 80)
+
+            text = _extract_chat_completion_text(data)
+
+            if text is None:
+                raise RuntimeError(
+                    "Invalid response received from OpenRouter."
+                )
+
+            return text
+
+        except requests.exceptions.RequestException as e:
+            raise RuntimeError(
+                "Unable to connect to OpenRouter."
+            ) from e
+
+
 def resolve_ai_provider(provider: str | None = None) -> str:
     """
     Return the selected AI provider key.
+
 
     Reads AI_PROVIDER from the environment unless *provider* is given.
     Defaults to ollama so local behaviour is unchanged when the
@@ -369,5 +493,7 @@ def create_text_generator(provider: str | None = None) -> TextGenerator:
     if key == "gemini":
         return GeminiTextGenerator()
 
-    return OllamaTextGenerator()
+    if key == "openrouter":
+        return OpenRouterTextGenerator()
 
+    return OllamaTextGenerator()

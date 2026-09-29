@@ -10,6 +10,7 @@ from ai_client import (
     GeminiTextGenerator,
     GroqTextGenerator,
     OllamaTextGenerator,
+    OpenRouterTextGenerator,
     TextGenerator,
     create_text_generator,
     resolve_ai_provider,
@@ -53,7 +54,7 @@ def test_default_provider_is_ollama_when_env_blank():
         assert resolve_ai_provider() == "ollama"
 
 
-@pytest.mark.parametrize("value", ["ollama", "groq", "gemini"])
+@pytest.mark.parametrize("value", ["ollama", "groq", "gemini", "openrouter"])
 def test_explicit_provider_is_resolved(value):
     with _without_provider_env(**{AI_PROVIDER_ENV: value}):
         assert resolve_ai_provider() == value
@@ -76,8 +77,10 @@ def test_unsupported_provider_raises_clear_runtime_error():
         assert supported in message
 
 
-def test_supported_values_are_exactly_the_three_backends():
-    assert SUPPORTED_AI_PROVIDERS == ("ollama", "groq", "gemini")
+def test_supported_values_are_exactly_the_four_backends():
+    assert SUPPORTED_AI_PROVIDERS == (
+        "ollama", "groq", "gemini", "openrouter",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -97,6 +100,7 @@ def test_creates_ollama_by_default():
         ("ollama", OllamaTextGenerator),
         ("groq", GroqTextGenerator),
         ("gemini", GeminiTextGenerator),
+        ("openrouter", OpenRouterTextGenerator),
     ],
 )
 def test_creates_the_requested_provider(value, expected):
@@ -106,7 +110,7 @@ def test_creates_the_requested_provider(value, expected):
     assert isinstance(generator, expected)
 
 
-@pytest.mark.parametrize("value", ["ollama", "groq", "gemini"])
+@pytest.mark.parametrize("value", ["ollama", "groq", "gemini", "openrouter"])
 def test_created_provider_satisfies_text_generator_contract(value):
     with _without_provider_env(**{AI_PROVIDER_ENV: value}):
         generator = create_text_generator()
@@ -119,6 +123,9 @@ def test_create_accepts_explicit_provider_argument():
     assert isinstance(create_text_generator("gemini"), GeminiTextGenerator)
     assert isinstance(create_text_generator("groq"), GroqTextGenerator)
     assert isinstance(create_text_generator("ollama"), OllamaTextGenerator)
+    assert isinstance(
+        create_text_generator("openrouter"), OpenRouterTextGenerator
+    )
 
 
 def test_create_rejects_unsupported_explicit_argument():
@@ -164,6 +171,20 @@ def test_gemini_still_reads_its_own_env_key():
 
     assert generator.api_key == "gemini-from-env"
     assert generator.model == "gemini-3.8-flash"
+
+
+def test_openrouter_still_reads_its_own_env_key():
+    with _without_provider_env(
+        **{
+            AI_PROVIDER_ENV: "openrouter",
+            "OPENROUTER_API_KEY": "sk-or-from-env",
+        },
+    ):
+        generator = create_text_generator()
+
+    assert generator.api_key == "sk-or-from-env"
+    assert generator.model == "meta-llama/llama-3.3-70b-instruct"
+    assert generator.base_url == "https://openrouter.ai/api/v1"
 
 
 def test_cloud_provider_key_is_not_needed_at_selection_time():
@@ -353,6 +374,7 @@ def test_every_provider_satisfies_the_model_member():
         OllamaTextGenerator(),
         GroqTextGenerator(api_key="gsk-test"),
         GeminiTextGenerator(api_key="gemini-test"),
+        OpenRouterTextGenerator(api_key="sk-or-test"),
     ):
         assert isinstance(generator.model, str)
         assert generator.model
@@ -392,6 +414,7 @@ def test_provider_label_combines_name_and_contract_model():
         ("ollama", "llama3.2:3b"),
         ("groq", "openai/gpt-oss-120b"),
         ("gemini", "gemini-3.8-flash"),
+        ("openrouter", "meta-llama/llama-3.3-70b-instruct"),
     ):
         with _without_provider_env(**{AI_PROVIDER_ENV: provider}):
             generator = create_text_generator()
