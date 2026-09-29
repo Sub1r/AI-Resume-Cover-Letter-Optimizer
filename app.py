@@ -1,7 +1,7 @@
 import streamlit as st
 from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
-from ai_client import OllamaTextGenerator
+from ai_client import create_text_generator, resolve_ai_provider
 from ats_utils import analyze_resume
 from ats.improvement.improvement_context import ImprovementContext
 from ats.improvement.improvement_engine import generate_improvement_report
@@ -21,16 +21,22 @@ st.set_page_config(
 )
 apply_custom_styles()
 
+# Composition root: the application selects the AI backend once and
+# depends only on the provider/generator contracts from here on.
+ai_provider = resolve_ai_provider()
+text_generator = create_text_generator(ai_provider)
+ai_provider_label = f"{ai_provider.title()} ({text_generator.model})"
+
 st.markdown(
-    """
+    f"""
     <div class="hero-card">
         <h1><span class="gradient-text">AI Resume</span> & Cover Letter Optimizer</h1>
         <p class="hero-subtitle">
         Upload your resume, compare it with a job description, receive a personalized Resume Match Score,
-        identify missing skills and keywords, and generate tailored career insights—all powered by local AI.
+        identify missing skills and keywords, and generate tailored career insights—all powered by your configured AI provider.
         </p>
         <div class="pill-row">
-            <span class="pill">⚡ Local AI with Ollama</span>
+            <span class="pill">⚡ {ai_provider_label}</span>
             <span class="pill">🎯 Resume Match Score</span>
             <span class="pill">📄 PDF / DOCX / TXT Upload</span>
             <span class="pill">💌 Cover Letter Generator</span>
@@ -44,7 +50,7 @@ with st.sidebar:
     st.header("How to use")
     st.write("1. Upload or paste your resume.")
     st.write("2. Paste the job description.")
-    st.write("3. Click Analyze with Local AI.")
+    st.write("3. Click Analyze Resume to run the analysis.")
     st.write(
     "4. Review your Resume Match Score, personalized recommendations, "
     "cover letter, interview questions, and downloadable report."
@@ -58,7 +64,7 @@ with st.sidebar:
         index=0,
         help="Choose how AI rewrites resume recommendations.",
     )
-    st.write("Model: Llama 3.2 3B via Ollama")
+    st.write(f"AI Provider: {ai_provider_label}")
     st.write("Built with: Python + Streamlit")
 
 st.markdown("### Start Your Resume Analysis")
@@ -211,10 +217,8 @@ if analyze_button:
             job_description
         )
 
-        # Composition root: the application selects the AI backend once and
-        # depends only on the provider/generator contracts from here on.
-        text_generator = OllamaTextGenerator()
-
+        # The rewrite engine reuses the generator selected above, so every
+        # AI call in the app goes through the same backend.
         rewrite_engine = BatchRewriteEngine(
             provider=OllamaProvider(text_generator),
             rewrite_style=rewrite_style,
@@ -256,11 +260,14 @@ if analyze_button:
 
             except Exception:
                 st.error(
-                    "❌ Unable to connect to Ollama.\n\n"
+                    f"❌ Unable to reach the {ai_provider_label} AI provider."
+                    "\n\n"
                     "Please make sure:\n"
-                    "- Ollama is running\n"
-                    "- The Llama 3.2 model is installed\n"
-                    "- The Ollama server is accessible"
+                    f"- {ai_provider_label} is configured correctly\n"
+                    "- For cloud providers, the API key environment "
+                    "variable is set\n"
+                    "- For the local provider, the Ollama server is running "
+                    "and accessible"
                 )
                 st.stop()
 
@@ -273,3 +280,5 @@ if analyze_button:
             improvement_report,
             category_matches=ats_result.category_matches,
         )
+
+

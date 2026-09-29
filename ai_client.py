@@ -18,6 +18,10 @@ DEFAULT_GEMINI_BASE_URL = (
 )
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
+AI_PROVIDER_ENV = "AI_PROVIDER"
+DEFAULT_AI_PROVIDER = "ollama"
+SUPPORTED_AI_PROVIDERS = ("ollama", "groq", "gemini")
+
 
 @runtime_checkable
 class TextGenerator(Protocol):
@@ -30,6 +34,10 @@ class TextGenerator(Protocol):
     underlying AI backend cannot be reached or returns an unusable
     response.
     """
+
+    # Identifier of the backing model, surfaced by the application so the
+    # active AI backend can be named without inspecting a concrete class.
+    model: str
 
     def generate(self, prompt: str) -> str:
         raise NotImplementedError
@@ -316,3 +324,50 @@ def _extract_gemini_text(data) -> str | None:
         return None
 
     return content
+
+
+def resolve_ai_provider(provider: str | None = None) -> str:
+    """
+    Return the selected AI provider key.
+
+    Reads AI_PROVIDER from the environment unless *provider* is given.
+    Defaults to ollama so local behaviour is unchanged when the
+    environment variable is absent.
+    """
+    value = (
+        provider
+        if provider is not None
+        else os.environ.get(AI_PROVIDER_ENV, "")
+    )
+    value = value.strip().lower()
+
+    if not value:
+        return DEFAULT_AI_PROVIDER
+
+    if value not in SUPPORTED_AI_PROVIDERS:
+        raise RuntimeError(
+            f"Unsupported AI provider '{value}'. "
+            f"Supported providers: {', '.join(SUPPORTED_AI_PROVIDERS)}."
+        )
+
+    return value
+
+
+def create_text_generator(provider: str | None = None) -> TextGenerator:
+    """
+    Build the TextGenerator for the selected AI provider.
+
+    Each generator keeps its own existing defaults, and cloud providers
+    continue to read their API keys from their own environment
+    variables.
+    """
+    key = resolve_ai_provider(provider)
+
+    if key == "groq":
+        return GroqTextGenerator()
+
+    if key == "gemini":
+        return GeminiTextGenerator()
+
+    return OllamaTextGenerator()
+

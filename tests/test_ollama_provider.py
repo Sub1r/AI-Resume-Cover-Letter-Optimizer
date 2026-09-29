@@ -7,6 +7,8 @@ from ats.rewrite.rewrite_models import RewriteRequest
 class _StubGenerator:
     """Test double for the TextGenerator contract."""
 
+    model = "stub-model"
+
     def __init__(self, response=None, error=None):
         self._response = response
         self._error = error
