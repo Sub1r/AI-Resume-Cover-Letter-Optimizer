@@ -19,12 +19,14 @@ Layers, in the order they are meant to be read:
   * ``answers``     - a raw answer written to the field it belongs to
   * ``flow``        - which question comes next, and the one turn
   * ``interviewer`` - conversational wording for the flow's question
+  * ``render``      - a CandidateProfile laid out as a document
 
 ``answers`` is the only module that writes to a profile.  The session
 helpers stay pure bookkeeping, and the profile is not a place the model
 gets to edit.  ``flow`` is the orchestration layer: it is the only place
 the modules above are called together.  ``interviewer`` is the only
-module that talks to a model, and it can only return wording.
+module that talks to a model, and it can only return wording.  ``render``
+is pure: profile in, document out.
 """
 
 from .answers import apply_answer
@@ -41,6 +43,13 @@ from .interviewer import (
     MAX_QUESTION_LINES,
     InterviewResult,
     Interviewer,
+)
+from .render import (
+    ResumeEntry,
+    ResumeSection,
+    render_resume_html,
+    render_resume_pdf,
+    render_resume_sections,
 )
 from .models import (
     REPEATABLE_SECTIONS,
@@ -89,6 +98,8 @@ __all__ = [
     "ProfileExperience",
     "ProfileProject",
     "REPEATABLE_SECTIONS",
+    "ResumeEntry",
+    "ResumeSection",
     "SECTION_ADDER_NAMES",
     "TEXT",
     "apply_answer",
@@ -100,6 +111,9 @@ __all__ = [
     "profile_missing_fields",
     "question_for",
     "record_user_answer",
+    "render_resume_html",
+    "render_resume_pdf",
+    "render_resume_sections",
     "set_current_field",
     "start_session",
     "submit_answer",
