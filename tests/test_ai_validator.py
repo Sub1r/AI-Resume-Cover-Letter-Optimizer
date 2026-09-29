@@ -249,6 +249,170 @@ def test_score_delta_is_speculation_not_a_mismatch(ats_result, resume_text):
 
 
 # ---------------------------------------------------------------------------
+# Rule 1/2 - real Groq score sentence (regression)
+# ---------------------------------------------------------------------------
+
+# Observed verbatim in real Groq output for this resume/JD scenario.  It is
+# not present in the archived capture tests/data/real_groq_model_output.txt,
+# which was taken from an earlier run; it is recorded here because it
+# exposed a false positive.
+REAL_SPECULATIVE_SCORE_SENTENCE = (
+    "The absence of these exact keywords reduces the overall match "
+    "percentage, pulling the score down from a possible perfect 100."
+)
+
+
+def test_real_score_sentence_is_not_reported_as_a_score_mismatch(
+    ats_result, resume_text
+):
+    """
+    Regression: "a possible perfect 100" is a hypothetical ceiling, not an
+    assertion that the score is 100.  V1 previously reported
+    ats_score_mismatch here, which was wrong.
+    """
+    sections = {SECTION_ATS_SCORE: REAL_SPECULATIVE_SCORE_SENTENCE}
+
+    result = validate_ai_sections(sections, ats_result, resume_text)
+
+    assert REASON_SCORE_MISMATCH not in _reasons(result)
+
+
+def test_real_score_sentence_is_reported_as_speculation(
+    ats_result, resume_text
+):
+    """
+    The sentence does make an unsupported score-contribution claim, so it
+    must still be detected - under the correct reason.
+    """
+    sections = {SECTION_ATS_SCORE: REAL_SPECULATIVE_SCORE_SENTENCE}
+
+    result = validate_ai_sections(sections, ats_result, resume_text)
+
+    assert _reasons(result) == [REASON_SCORE_CONTRIBUTION]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Your score could reach a possible perfect 100.",
+        "The score is a possible 100.",
+        "A perfect 100 is unlikely here.",
+        "You could score up to 100.",
+    ],
+)
+def test_hypothetical_numbers_are_not_asserted_scores(
+    statement, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: statement},
+        ats_result,
+        resume_text,
+    )
+
+    assert REASON_SCORE_MISMATCH not in _reasons(result)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "ATS score: 68/100",
+        "The ATS score is 68.",
+        "Your match score of 68 is solid.",
+        "You scored 68 out of 100.",
+    ],
+)
+def test_explicit_correct_scores_are_accepted(
+    statement, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: statement},
+        ats_result,
+        resume_text,
+    )
+
+    assert result.is_valid is True
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Your ATS score is 87/100.",
+        "Your match score of 90 is high.",
+        "You scored 72 out of 100.",
+    ],
+)
+def test_explicit_wrong_scores_are_still_detected(
+    statement, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: statement},
+        ats_result,
+        resume_text,
+    )
+
+    assert REASON_SCORE_MISMATCH in _reasons(result)
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The absence of these exact keywords reduces the overall match "
+        "percentage.",
+        "Missing keywords pull the score down.",
+        "A missing skill lowers the ATS score.",
+    ],
+)
+def test_qualitative_score_claims_are_flagged_as_speculation(
+    claim, ats_result, resume_text
+):
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: claim},
+        ats_result,
+        resume_text,
+    )
+
+    assert _reasons(result) == [REASON_SCORE_CONTRIBUTION]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "The absence of Docker reduces your competitiveness.",
+        "A missing skill reduces your standing with recruiters.",
+        "Lack of testing experience can hurt your candidacy.",
+    ],
+)
+def test_non_score_consequence_claims_are_not_reported(
+    statement, ats_result, resume_text
+):
+    """
+    A generic "absence/missing + reduces" rule was removed from rule 2.
+
+    These sentences are ordinary consequence claims, not assertions that
+    a score moved, so speculative_score_contribution must not fire on
+    them.  The reason is reserved for actual score reasoning.
+    """
+    result = validate_ai_sections(
+        {SECTION_ATS_SCORE: statement},
+        ats_result,
+        resume_text,
+    )
+
+    assert REASON_SCORE_CONTRIBUTION not in _reasons(result)
+
+
+def test_hypothetical_qualifier_also_applies_to_slash_hundred(ats_result, resume_text):
+    """
+    The guard covers the "NN/100" form too, not just a bare number.
+    """
+    sections = {SECTION_ATS_SCORE: "You could reach a perfect 100/100."}
+
+    result = validate_ai_sections(sections, ats_result, resume_text)
+
+    assert REASON_SCORE_MISMATCH not in _reasons(result)
+
+
+# ---------------------------------------------------------------------------
 # Rule 3 - invented technology in an experiential claim
 # ---------------------------------------------------------------------------
 

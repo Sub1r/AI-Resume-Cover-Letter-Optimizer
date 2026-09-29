@@ -189,17 +189,53 @@ _CONTRIBUTION_PATTERNS = (
     r"\b(?:ats\s+|match\s+)?score\b[^.]{0,30}?\bby\s+\d+",
     r"\bweights?\b[^.]{0,40}?\bscore\b",
     r"\bper\s+(?:keyword|skill|word)\b",
+
+    # Qualitative claims that a skill/keyword moved the score, with no
+    # point arithmetic.  Observed in real Groq output: "The absence of
+    # these exact keywords reduces the overall match percentage, pulling
+    # the score down from a possible perfect 100."
+    #
+    # These patterns are deliberately score-specific.  A generic
+    # "absence/missing + reduces/lowers" rule was tried and removed: it
+    # also matched ordinary consequence claims such as "The absence of
+    # Docker reduces your competitiveness", which is not an ATS-score
+    # claim and does not belong under this reason.
+    r"\b(?:reduces?|reducing|lowers?|lowering|decreases?|decreasing)\b"
+    r"[^.]{0,30}?\b(?:match|ats|overall)\b[^.]{0,20}?"
+    r"\b(?:percentage|percent|score)\b",
+    r"\b(?:pulls?|pulling|pushes?|pushing)\s+the\s+score\s+(?:down|up)\b",
 )
+
+# A number qualified as hypothetical is not an asserted score.
+# Observed: "pulling the score down from a possible perfect 100".
+_SCORE_HYPOTHETICAL = re.compile(
+    r"\b(?:possible|possibility|perfect|perfection|maximum|max|ideal|best"
+    r"|potential|full|top|ceiling|flawless|up\s+to)\s*$"
+)
+
+_SCORE_QUALIFIER_WINDOW = 32
+
+
+def _precedes_with_hypothetical(text: str, start: int) -> bool:
+    """
+    Return True when the text just before ``start`` qualifies the number
+    as hypothetical ("a possible perfect 100"), rather than asserting it.
+    """
+    window = text[max(0, start - _SCORE_QUALIFIER_WINDOW):start]
+
+    return bool(_SCORE_HYPOTHETICAL.search(window))
 
 
 def _score_numbers(sentence: str) -> set[int]:
     numbers = {
         int(match.group(1))
         for match in _SCORE_OUT_OF_100.finditer(sentence)
+        if not _precedes_with_hypothetical(sentence, match.start(1))
     }
     numbers.update(
         int(match.group(1))
         for match in _SCORE_CONTEXT.finditer(sentence)
+        if not _precedes_with_hypothetical(sentence, match.start(1))
     )
 
     return numbers
