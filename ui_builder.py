@@ -1,0 +1,606 @@
+"""The builder interview, drawn.
+
+This is the first Streamlit surface for the resume builder, and it is
+deliberately thin.  Every decision about *what* to ask and *where the
+answer goes* already belongs to ``ats.builder.flow`` and
+``ats.builder.answers``; this module decides only how to draw a question,
+how to read a widget, and what to show when the profile is ready.  If a
+rule about the interview is being implemented here, it is in the wrong
+file.
+
+Three things follow from that, and they are the reason this file looks
+the way it does.
+
+**The loop is Streamlit's own.**  There is no state machine, no step
+counter, and no navigation.  Every widget interaction re-runs the script,
+and each run asks ``next_question`` what to do next.  Streamlit is the
+loop; the session is the only state.
+
+**The AI is called once per question, not once per rerun.**  Streamlit
+re-runs on every keystroke, so calling ``Interviewer.ask`` inline would
+send the same question to the provider dozens of times and make the
+wording flicker while the candidate types.  The result is cached in
+session_state by field path, so a question costs one call however many
+times the page re-renders.
+
+**Nothing here writes a fact.**  The only write path is
+``submit_answer``, called with a raw string or a real bool.  A yes/no
+question is drawn as a radio and submitted as ``True``/``False`` - never
+as a string, and never by inspecting what the candidate typed, because
+"working out that 'yeah' means yes" is exactly the interpretation this
+whole builder refuses to perform.
+
+Two states need naming, because both are real and neither is a bug to
+paper over.  A skipped *required* question stays pending by design
+(``flow._stays_pending``), so the same question is redrawn; the candidate
+is told it is required instead of being quietly walked past.  And the flow
+can run out of questions while the profile is still incomplete - a
+candidate who said they have experience but skipped every field, or
+finished one job when they meant to list three.  ``next_question`` returns
+None there, and this module shows the missing-fields checklist plus the
+buttons that open the section again, rather than pretending the interview
+is over.
+"""
+
+from __future__ import annotations
+
+import streamlit as st
+from ai_client import TextGenerator
+from ats.builder import (
+    BuilderSession,
+    InterviewResult,
+    Interviewer,
+    NextQuestion,
+    next_question,
+    render_resume_html,
+    render_resume_pdf,
+    render_resume_sections,
+    start_session,
+    submit_answer,
+    update_completion,
+)
+from ats.builder.completeness import profile_missing_fields
+from ats.builder.questions import (
+    BOOL,
+    LINES,
+    MULTI,
+    BUILDER_QUESTIONS,
+    BuilderQuestion,
+)
+
+# Session-state keys.  Named in one place so the interview's whole
+# footprint in Streamlit's state is readable in one glance.
+SESSION_KEY = "builder_session"
+WORDING_KEY = "builder_wording"
+ROUND_KEY = "builder_round"
+NOTICE_KEY = "builder_notice"
+
+# The repeatable sections, in the order the "add another" controls appear.
+# A label for the button and the field-path prefix that identifies the
+# section - the same two-segment shape every path in BUILDER_QUESTIONS has.
+# The prefix is read off the path rather than from BuilderQuestion.section,
+# because section there is the interview's label ("experience") and this
+# needs the profile's key ("experiences").  Reading the prefix is not
+# parsing: it is a split, and it is how a caller locates the section a
+# path belongs to without the builder growing a path grammar.
+_REPEATABLE_CONTROLS = (
+    ("experiences", "Add another job"),
+    ("education", "Add another qualification"),
+    ("projects", "Add another project"),
+    ("certifications", "Add another certification"),
+)
+
+# The experience gate, spelled out because it is the one control that is
+# not "add another": answering it "no" skipped the whole section, and
+# nothing else in the flow offers a way back into it.
+_EXPERIENCE_GATE = "has_experience"
+
+_YES_NO = ("Yes", "No")
+
+_PREVIEW_HEIGHT = 1400
+
+
+# ---------------------------------------------------------------------------
+# Session wiring
+# ---------------------------------------------------------------------------
+
+
+def _session() -> BuilderSession:
+    """
+    The session, starting one on first use.
+
+    Kept in session_state so it survives the rerun after every answer.  A
+    new session is created on demand rather than eagerly, so returning to
+    the builder mid-interview resumes exactly where it was.
+    """
+    existing = st.session_state.get(SESSION_KEY)
+
+    if isinstance(existing, BuilderSession):
+        return existing
+
+    session = start_session()
+    st.session_state[SESSION_KEY] = session
+
+    return session
+
+
+def _round_for(section: str) -> int:
+    """
+    How many times *section* has been opened this interview.
+
+    Exists for one problem: Streamlit keeps a widget's value under its
+    key, so a second job's first question would inherit the first job's
+    answer to the same question.  Bumping the round on each new entry
+    gives every attempt its own key, so each field starts empty and the
+    candidate can see what has already been recorded.
+    """
+    rounds = st.session_state.get(ROUND_KEY)
+
+    if not isinstance(rounds, dict):
+        rounds = {}
+        st.session_state[ROUND_KEY] = rounds
+
+    return rounds.get(section, 0)
+
+
+def _bump_round(section: str) -> None:
+    rounds = st.session_state.setdefault(ROUND_KEY, {})
+    rounds[section] = rounds.get(section, 0) + 1
+
+
+def _answer_key(field_path: str) -> str:
+    """
+    The widget key for one answer.
+
+    Keyed by section, round and path, which is unique per attempt and
+    reused when the same field is legitimately asked again - a candidate
+    who skipped a required field and is asked it a second time should see
+    their own previous text, not an empty box.
+    """
+    section = field_path.split(".", 1)[0]
+
+    return f"builder_answer::{section}::{_round_for(section)}::{field_path}"
+
+
+def _notice() -> str | None:
+    """
+    Take the flash message left by the previous run, clearing it.
+
+    The message is stored rather than drawn directly because the handler
+    that produces it ends in ``st.rerun()``: anything written to the page
+    before that rerun would be thrown away with the rest of the run.
+    """
+    message = st.session_state.get(NOTICE_KEY)
+    st.session_state[NOTICE_KEY] = None
+
+    return message if isinstance(message, str) else None
+
+
+def _set_notice(message: str) -> None:
+    st.session_state[NOTICE_KEY] = message
+
+
+# ---------------------------------------------------------------------------
+# Section controls
+# ---------------------------------------------------------------------------
+
+
+def _reopen_section(session: BuilderSession, section: str) -> None:
+    """
+    Send the interview back into a repeatable section for a new entry.
+
+    Two changes, and both are unavoidable.  ``current_entry`` is cleared
+    so ``flow.begin_entry`` creates a new entry instead of handing back
+    the one just finished, and the section's questions are un-marked so
+    they are asked again for that new entry.
+
+    The entry itself is not created here.  ``CandidateProfile.add_*`` is
+    deliberately explicit, and ``flow.begin_entry`` is the one place that
+    decides an entry exists - so this only reopens the door, and the entry
+    appears when the candidate's first answer for it arrives.
+    """
+    session.current_entry = None
+
+    for question in BUILDER_QUESTIONS:
+        if question.field_path.split(".", 1)[0] == section:
+            session.asked.discard(question.field_path)
+
+    _bump_round(section)
+    update_completion(session)
+
+
+def _reopen_experience_gate(session: BuilderSession) -> None:
+    """
+    Put the work-experience question back.
+
+    Answering "no" filters the whole experience block out of
+    ``next_question`` and marks the gate asked, so a candidate who
+    changes their mind would otherwise have no way to say so.
+
+    Clearing it from ``asked`` is only half of that.  The profile still
+    holds the old answer, and ``profile_missing_fields`` reads a "no" as
+    a finished answer - so completeness would stay satisfied and the page
+    would go on showing the finished resume instead of the question.  The
+    gate is reset to None for the same reason it starts as None: None is
+    this profile's own record of "not decided yet", and that is exactly
+    the state the candidate has put it back into.
+
+    This is the one place the UI writes to the profile outside
+    ``submit_answer``, and it is not an exception to the rule that the
+    application does not interpret.  Nothing here is read off the
+    candidate's words; a value they gave earlier is being withdrawn
+    because they clicked a button saying so.
+    """
+    session.asked.discard(_EXPERIENCE_GATE)
+    session.profile.has_experience = None
+    update_completion(session)
+
+
+# ---------------------------------------------------------------------------
+# Question rendering
+# ---------------------------------------------------------------------------
+
+
+def _wording(
+    interviewer: Interviewer,
+    question: BuilderQuestion,
+    session: BuilderSession,
+) -> InterviewResult:
+    """
+    The question as the candidate should read it, asked for at most once.
+
+    Cached by field path in session_state.  Streamlit re-runs the script
+    on every keystroke in the answer box, and an inline call would send
+    the provider the same prompt on each one - and would let the wording
+    change under the cursor, mid-answer.
+
+    A failure is cached too.  Otherwise a provider that is down would be
+    retried on every rerun, and the candidate would watch a spinner for a
+    question that is already known to fall back to the written wording.
+    """
+    cached = st.session_state.get(WORDING_KEY)
+
+    if not isinstance(cached, dict):
+        cached = {}
+        st.session_state[WORDING_KEY] = cached
+
+    if question.field_path in cached:
+        return cached[question.field_path]
+
+    result = interviewer.ask(question, session)
+    cached[question.field_path] = result
+
+    return result
+
+
+def _draw_answer_input(question) -> object:
+    """
+    Draw the widget that matches the question's declared value kind.
+
+    The kind is read from the question rather than guessed from the path,
+    so a new question is wired up correctly by adding it to
+    ``BUILDER_QUESTIONS`` and nothing else.  This is a rendering
+    decision, not an interpretation: the widget collects, and
+    ``answers`` still decides what the collected text means.
+    """
+    key = _answer_key(question.field_path)
+
+    if question.value_kind == BOOL:
+        choice = st.radio(
+            question.question,
+            options=list(_YES_NO),
+            index=None,
+            key=key,
+        )
+
+        if choice is None:
+            return None
+
+        return choice == _YES_NO[0]
+
+    if question.value_kind == LINES:
+        return st.text_area(
+            question.question,
+            height=180,
+            key=key,
+            placeholder=(
+                "One accomplishment per line.\n"
+                "Example:\n"
+                "Cut API response time by 40% by adding a cache layer\n"
+                "Led the migration of 12 services to the new platform"
+            ),
+            help=(
+                "One per line, and each line stays exactly as you type it."
+            ),
+        )
+
+    if question.value_kind == MULTI:
+        return st.text_input(
+            question.question,
+            key=key,
+            placeholder="Python, PostgreSQL, FastAPI",
+            help="Separate each one with a comma.",
+        )
+
+    return st.text_input(question.question, key=key)
+
+
+def _submit_turn(
+    session: BuilderSession,
+    question: BuilderQuestion,
+    answer: object,
+) -> None:
+    """
+    Hand one turn to the flow, then report what the flow decided.
+
+    The only place in this module that touches the profile's data, and it
+    does so exclusively through ``submit_answer``.  A yes/no question
+    whose radio is untouched arrives as None and is refused here rather
+    than passed on: ``None`` is not a bool, and inventing one would be the
+    application deciding what the candidate did not say.
+
+    An empty answer to a *required* question is a different matter, and it
+    is deliberately not refused.  ``flow._stays_pending`` owns that
+    decision, and it is subtler than a bare "required" test: declining
+    the first question of a repeatable section that has not been started
+    means declining the whole section, and the flow accepts that and
+    moves on.  Refusing it here would override the flow, make that branch
+    unreachable, and strand a candidate who said they have work
+    experience but wants to skip it - on the first question of the
+    section, for ever, with no way past it.
+
+    So the answer is submitted either way, and the flow's own outcome is
+    read back: if ``next_question`` offers the same field again, the
+    question stayed pending and the candidate is told why.  The notice
+    reports what happened; it is not a rule of its own.
+    """
+    if question.value_kind == BOOL and not isinstance(answer, bool):
+        _set_notice("Choose Yes or No to answer this one.")
+        st.rerun()
+
+    submit_answer(session, question, answer)
+
+    following = next_question(session)
+
+    if (
+        following is not None
+        and following.question.field_path == question.field_path
+    ):
+        _set_notice("This one is needed before the resume can be built.")
+
+    st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Result
+# ---------------------------------------------------------------------------
+
+
+def _draw_result(session: BuilderSession) -> None:
+    """
+    Show the finished resume and let the candidate take it away.
+
+    Rendered from the profile, through the same projection the tests
+    cover, so what is previewed is what is downloaded.  The HTML goes
+    into a sandboxed iframe rather than into the page: it carries its own
+    stylesheet, and injecting that into the app's DOM would let a resume's
+    CSS restyle the surrounding application.
+    """
+    profile = session.profile
+    sections = render_resume_sections(profile)
+
+    st.markdown("### Your resume")
+
+    if session.profile.target_role:
+        st.caption(f"Built for: {profile.target_role}")
+
+    html = render_resume_html(sections)
+    st.iframe(html, width="stretch", height=_PREVIEW_HEIGHT)
+
+    st.download_button(
+        "Download resume (PDF)",
+        data=render_resume_pdf(sections),
+        file_name="resume.pdf",
+        mime="application/pdf",
+        use_container_width=True,
+    )
+
+    st.download_button(
+        "Download resume (HTML)",
+        data=html,
+        file_name="resume.html",
+        mime="text/html",
+        use_container_width=True,
+    )
+
+
+def _draw_summary(session: BuilderSession) -> None:
+    """
+    What has been recorded so far.
+
+    Read back from the profile rather than from the transcript, so it
+    shows the values that will actually be rendered - including the ones
+    a declined question never wrote.  It is also the only place the
+    candidate can check a fact before it reaches a PDF.
+    """
+    profile = session.profile
+    contact = profile.contact
+
+    rows = [
+        ("Name", contact.full_name),
+        ("Email", contact.email),
+        ("Target role", profile.target_role),
+        ("Jobs", len(profile.experiences)),
+        ("Qualifications", len(profile.education)),
+        ("Projects", len(profile.projects)),
+        ("Certifications", len(profile.certifications)),
+    ]
+
+    for label, value in rows:
+        shown = value if value not in ("", None) else "—"
+        st.markdown(f"- **{label}:** {shown}")
+
+
+def _section_controls(session: BuilderSession) -> None:
+    """
+    The buttons that let a candidate go back for more of something.
+
+    Shown throughout the interview, not only when the flow runs dry.
+    Nothing in the question script asks "and then a second job?", so
+    without these the interview would end after exactly one of each -
+    which is a plausible-looking resume that is quietly wrong.
+    """
+    columns = st.columns(len(_REPEATABLE_CONTROLS))
+
+    for column, (section, label) in zip(columns, _REPEATABLE_CONTROLS):
+        if column.button(label, use_container_width=True):
+            _reopen_section(session, section)
+            st.rerun()
+
+    if st.button("Change my answer about work experience"):
+        _reopen_experience_gate(session)
+        st.rerun()
+
+    if st.button("Start over", use_container_width=False):
+        st.session_state[SESSION_KEY] = start_session()
+        st.session_state[ROUND_KEY] = {}
+        st.session_state[WORDING_KEY] = {}
+        st.rerun()
+
+
+def _draw_stalled(session: BuilderSession) -> None:
+    """
+    Out of questions, but not finished.
+
+    ``next_question`` returning None means the script is exhausted, not
+    that the profile can be rendered.  The difference is visible and
+    actionable: the missing fields are listed exactly as
+    ``completeness`` reports them, and the section buttons above reopen
+    the one that needs another entry.
+    """
+    st.warning(
+        "The interview has no more questions, but the resume is still "
+        "missing something. Use the buttons above to add another entry, "
+        "or start over."
+    )
+
+    missing = profile_missing_fields(session.profile)
+
+    st.markdown("**Still needed:**")
+    st.markdown("\n".join(f"- `{field}`" for field in missing))
+
+
+def _draw_progress(session: BuilderSession) -> None:
+    total = len(BUILDER_QUESTIONS)
+    answered = len(session.asked)
+
+    st.progress(min(answered / total, 1.0), text=f"{answered} of {total} questions answered")
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+def render_builder(text_generator: TextGenerator | None) -> None:
+    """
+    Draw the builder interview, from wherever it has got to.
+
+    ``text_generator`` may be None, meaning no AI provider is configured.
+    The interview does not need one: ``Interviewer`` falls back to the
+    written question, and the whole flow is deterministic, so a candidate
+    can complete a resume with no model reachable at all.  The optimizer
+    has no such fallback - every one of its outputs is generated - which
+    is why the app stops that path but lets this one run.
+
+    The whole screen is a pure function of the session: read the next
+    question, draw it, collect an answer, hand it over, and let Streamlit
+    re-enter.  There is no step to advance and no page to navigate back
+    from, because the session already knows what comes next.
+
+    Note the order of the two checks below.  "There is another question"
+    is asked *before* "the profile is complete enough to render", and
+    that order is load-bearing.  ``session.complete`` and "the interview
+    has finished" are different claims, and they come apart in a way a
+    candidate would notice: a new job needs only a company and a role for
+    ``completeness`` to be satisfied, so opening a second one on a
+    finished resume would flip ``complete`` after two answers and the
+    interview would stop mid-job.  The candidate would get a resume with
+    a second job carrying no dates and no accomplishments, having been
+    asked about neither.  Presence of a question is the safer test, and it
+    is also the more honest one - it is what the flow actually knows.
+    """
+    session = _session()
+    interviewer = Interviewer(text_generator)
+
+    st.markdown("### Build your resume")
+    st.caption(
+        "Answer one question at a time. Nothing is guessed or rewritten - "
+        "what you type is what goes on the resume."
+    )
+
+    notice = _notice()
+
+    if notice:
+        st.warning(notice)
+
+    _draw_progress(session)
+
+    upcoming = next_question(session)
+
+    if upcoming is not None:
+        _draw_question(session, interviewer, upcoming)
+        st.divider()
+        _section_controls(session)
+
+        return
+
+    _draw_summary(session)
+
+    if session.complete:
+        _draw_result(session)
+    else:
+        _draw_stalled(session)
+
+    st.divider()
+    _section_controls(session)
+
+
+def _draw_question(
+    session: BuilderSession,
+    interviewer: Interviewer,
+    upcoming: NextQuestion,
+) -> None:
+    """Draw one question, its widget, and the submit button."""
+    question = upcoming.question
+
+    st.markdown(f"*{question.section.replace('_', ' ').title()}*")
+    st.subheader(question.field_path.split(".")[-1].replace("_", " ").title())
+
+    if question.field_path == _EXPERIENCE_GATE and session.profile.experiences:
+        st.info(
+            f"You have already added "
+            f"{len(session.profile.experiences)} job(s) to this resume. "
+            "Answering No will not remove them - they stay on the resume."
+        )
+
+    result = _wording(interviewer, question, session)
+
+    st.markdown(f"**{result.text}**")
+
+    if not result.used_ai:
+        st.caption(
+            "Shown as written. The assistant only rewords questions, so "
+            "answering works exactly the same either way."
+        )
+
+    with st.form(f"builder_form::{_answer_key(question.field_path)}"):
+        answer = _draw_answer_input(question)
+
+        if question.required:
+            st.caption("Required.")
+
+        submitted = st.form_submit_button("Answer", type="primary")
+
+    if submitted:
+        _submit_turn(session, question, answer)

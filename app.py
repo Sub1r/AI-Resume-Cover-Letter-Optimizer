@@ -20,10 +20,17 @@ from ats.improvement.improvement_engine import generate_improvement_report
 from file_handler import extract_text_from_file
 from response_parser import parse_ai_response
 from ui_components import display_analysis_dashboard, visible_ai_sections
+from ui_builder import render_builder
 from styles import apply_custom_styles
 from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_styles import RewriteStyle
+
+# The two things this app can do.  They share an AI provider and nothing
+# else, so they are named once here and the sidebar switch is the only
+# place that decides which one runs.
+MODE_ANALYZE = "Analyze a resume"
+MODE_BUILD = "Build a resume"
 
 
 # ---------------------------------------------------------------------------
@@ -150,23 +157,46 @@ apply_custom_styles()
 startup_provider, provider_error = _resolve_startup_provider()
 
 with st.sidebar:
-    st.header("How to use")
-    st.write("1. Upload or paste your resume.")
-    st.write("2. Paste the job description.")
-    st.write("3. Click Analyze Resume to run the analysis.")
-    st.write(
-    "4. Review your Resume Match Score, personalized recommendations, "
-    "cover letter, interview questions, and downloadable report."
+    # Which half of the app to run.  A radio rather than tabs because the
+    # two halves are genuinely different tasks - one reads a resume you
+    # already have, the other builds one - and because the builder needs
+    # a session that outlives a rerun, which is exactly what
+    # session_state already holds.  Kept above everything else in the
+    # sidebar so the switch is visible without scrolling.
+    #
+    # The builder is listed first, and that is the default: someone
+    # opening the app has no resume in hand, and building one is the
+    # longer and more useful of the two jobs.  The optimizer is one click
+    # away for anyone who arrives with a resume and a job description.
+    app_mode = st.radio(
+        "Mode",
+        options=[MODE_BUILD, MODE_ANALYZE],
+        key="app_mode",
     )
-    st.divider()
+
+
+    if app_mode == MODE_ANALYZE:
+        st.header("How to use")
+        st.write("1. Upload or paste your resume.")
+        st.write("2. Paste the job description.")
+        st.write("3. Click Analyze Resume to run the analysis.")
+        st.write(
+        "4. Review your Resume Match Score, personalized recommendations, "
+        "cover letter, interview questions, and downloadable report."
+        )
+        st.divider()
 
     st.header("Project Info")
-    rewrite_style = st.selectbox(
-        "Rewrite Style",
-        options=list(RewriteStyle),
-        index=0,
-        help="Choose how AI rewrites resume recommendations.",
-    )
+
+    if app_mode == MODE_ANALYZE:
+        # Rewrite style only affects the analysis report, so it is not
+        # offered in the builder, where no report is produced.
+        rewrite_style = st.selectbox(
+            "Rewrite Style",
+            options=list(RewriteStyle),
+            index=0,
+            help="Choose how AI rewrites resume recommendations.",
+        )
 
     if provider_error:
         st.error(
@@ -219,6 +249,22 @@ with st.sidebar:
 ai_provider = selected_provider
 
 text_generator, generator_error = _build_generator(ai_provider, selected_model)
+
+# The builder owns the rest of the page when it is selected.  st.stop()
+# rather than an if/else around 250 lines, so the analysis screen keeps
+# reading as one straight script and the two halves stay independent -
+# the builder cannot reach an ATS result and the analyzer cannot reach a
+# profile.
+#
+# This branch is deliberately ABOVE the "no generator" error below.  The
+# builder does not need an AI provider: Interviewer.ask falls back to the
+# written question whenever it cannot reach one, and a candidate filling
+# in a form is not blocked by a missing API key.  The optimizer is the
+# opposite case - every one of its outputs is generated, so with no
+# provider there is nothing at all for it to show.
+if app_mode == MODE_BUILD:
+    render_builder(text_generator)
+    st.stop()
 
 if text_generator is None:
     st.error(

@@ -37,6 +37,11 @@ from ai_client import (
 APP_PATH = Path(__file__).parents[1] / "app.py"
 
 
+# The app opens in the builder.  This file exercises the analyzer, so its
+# runs are seeded into the analyze mode - see the run_app fixture.
+ANALYZE_MODE = "Analyze a resume"
+
+
 # ---------------------------------------------------------------------------
 # Fake Streamlit
 # ---------------------------------------------------------------------------
@@ -73,6 +78,7 @@ class FakeStreamlit:
         self.expander_labels = []
         self.selectbox_calls = []
         self.text_input_calls = []
+        self.radio_calls = []
 
     def rendered_text(self):
         """Everything the page would have put on screen."""
@@ -184,6 +190,23 @@ class FakeStreamlit:
     def text_area(self, label, **kwargs):
         return ""
 
+    def radio(self, label, options, index=0, key=None, **kwargs):
+        self.radio_calls.append((label, list(options), key))
+
+        choices = list(options)
+
+        if key is not None and key in self.session_state:
+            value = self.session_state[key]
+        elif index is None:
+            value = None
+        else:
+            value = choices[index]
+
+        if key is not None and value is not None:
+            self.session_state[key] = value
+
+        return value
+
     def file_uploader(self, label, **kwargs):
         return None
 
@@ -195,6 +218,28 @@ class FakeStreamlit:
 # Running the real app script
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def fake_streamlit_throughout(monkeypatch):
+    """
+    Run every test in this file against the fake Streamlit.
+
+    Some tests here reach a pure helper with a bare ``import app``, which
+    executes the whole script.  That was harmless while the app opened in
+    the optimizer; the builder is now the default, so such an import draws
+    a real ``st.form`` on the real Streamlit module and leaves it on the
+    delta-generator stack.  Every later ``st.form`` in the same process
+    then looks nested and raises, which is how a test about API keys ends
+    up failing an unrelated builder test.
+
+    Seeding the analyze mode is the other half: the bare imports start
+    from an empty session, and with the builder first in the radio they
+    would otherwise run the builder against the fake, which has no form.
+    """
+    monkeypatch.setitem(
+        sys.modules, "streamlit", FakeStreamlit({"app_mode": ANALYZE_MODE})
+    )
+
+
 @pytest.fixture
 def run_app(monkeypatch):
     """
@@ -203,11 +248,17 @@ def run_app(monkeypatch):
 
     ``env`` sets or removes environment variables; ``session`` seeds
     st.session_state exactly as a previous run would have left it.
+
+    Every run is seeded into the analyze mode.  The app now opens in the
+    builder, and this file covers the optimizer's AI settings, so without
+    the seed each of these tests would stop at the builder's ``st.stop()``
+    before reaching the code it is about.  The builder's own default is
+    asserted in ``test_builder_ui``.
     """
     import styles
 
     def _run(session=None, env=None):
-        fake = FakeStreamlit(session)
+        fake = FakeStreamlit({"app_mode": ANALYZE_MODE, **(session or {})})
 
         environment = dict(os.environ)
         for name, value in (env or {}).items():
@@ -225,6 +276,14 @@ def run_app(monkeypatch):
                 import app as app_module
             finally:
                 sys.modules.pop("app", None)
+
+                # ``app`` imports ``ui_builder`` while ``streamlit`` is
+                # faked, so ``ui_builder.st`` would stay bound to the
+                # fake for the rest of the session - after which the real
+                # builder draws nothing, because every widget it calls
+                # lands on the fake instead of the page.  Dropping it
+                # makes the next importer bind the real module.
+                sys.modules.pop("ui_builder", None)
 
         return app_module, fake
 

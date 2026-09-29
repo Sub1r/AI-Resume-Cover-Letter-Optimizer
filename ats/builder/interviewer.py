@@ -184,9 +184,14 @@ class Interviewer:
     Holds a ``TextGenerator`` and nothing else.  It is not given a
     profile, an entry, or a way to submit anything, so there is no
     arrangement of calls that would let it record a fact.
+
+    ``generator`` may be None, and that is not a degraded construction -
+    the app simply has no AI provider configured.  Every question then
+    comes back as the deterministic wording, which is the same outcome as
+    a provider that is configured and unreachable.
     """
 
-    def __init__(self, generator: TextGenerator) -> None:
+    def __init__(self, generator: TextGenerator | None) -> None:
         self.generator = generator
 
     def ask(
@@ -213,6 +218,20 @@ class Interviewer:
                 text=question.question,
                 used_ai=False,
                 error=None,
+            )
+
+        # No generator at all is the same situation as a generator that
+        # failed, and is handled the same way.  The app hands one over
+        # only when a provider is configured, and it must not be able to
+        # stop the interview by leaving it out: ``None.generate`` would
+        # raise AttributeError, which is a programming mistake rather than
+        # a provider being down, and the interview would end on a
+        # question the candidate never got to answer.
+        if self.generator is None:
+            return InterviewResult(
+                text=question.question,
+                used_ai=False,
+                error="No AI provider is configured.",
             )
 
         try:
