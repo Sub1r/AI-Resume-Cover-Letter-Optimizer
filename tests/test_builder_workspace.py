@@ -27,7 +27,10 @@ does not follow the profile is the specific failure this workspace was
 built to avoid.
 """
 
+import ast
 import inspect
+
+import pytest
 
 import ui_builder
 from ats.builder import BUILDER_QUESTIONS, render_resume_html, render_resume_sections
@@ -1119,6 +1122,51 @@ def selectors(css: str) -> list[str]:
     return found
 
 
+def _declarations_of(css: str, selector: str) -> str:
+    """
+    The body of the rule headed by *selector*.
+
+    A property ruled out of one rule is a narrower claim than one ruled out
+    of the sheet, and only this one can survive: ``max-height`` appears in
+    the reasoning above, and a bare sheet-wide ban would forbid it
+    anywhere else in the builder on the strength of one rule's past.
+    """
+    for rule in css.split("}"):
+        if "{" not in rule:
+            continue
+
+        head = rule.split("{")[0]
+
+        if selector in head:
+            return rule.split("{", 1)[1]
+
+    raise AssertionError(f"no rule for {selector!r}")
+
+
+def test_the_builder_sheet_has_balanced_braces():
+    """
+    A comment in this sheet that is opened and not closed eats every rule
+    between the stray ``/*`` and the next ``*/``, and the rules simply are
+    not there any more - no parse error, no warning, just styling that
+    quietly stops applying.  That is not hypothetical: one such comment
+    here swallowed the transcript's own height rule and its wrapper rule,
+    and the symptom was a browser measurement rather than anything a test
+    could see, because a missing rule is indistinguishable from a rule
+    nobody wrote.
+
+    Counting braces is the cheap check that turns that into a failure at
+    the point of the edit.  It is a count and not a parse because the sheet
+    is not required to be valid CSS on its own - Streamlit wraps it - only
+    for its braces to be spent as often as they are opened.
+    """
+    css = builder_css()
+
+    assert css.count("{") == css.count("}"), (
+        f"{css.count('{')} open and {css.count('}')} close: a comment is "
+        f"probably unterminated and is eating the rules after it"
+    )
+
+
 def test_every_builder_rule_is_scoped_to_the_builder():
     """
     The scoping rule, stated as a property of all the rules rather than as
@@ -1275,3 +1323,732 @@ def test_the_builder_stylesheet_is_drawn_only_by_the_builder_branch():
     assert source.index("if app_mode == MODE_BUILD:") < source.index(
         "if text_generator is None:"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 2C: the conversation above the question
+# ---------------------------------------------------------------------------
+#
+# The pane now reads as a conversation: who is asking, what the candidate has
+# already said, and then the question they are being asked now.  The history
+# is not a new record - it is ``session.transcript``, which the flow has been
+# writing all along, read back and drawn.
+#
+# So the tests here are in two kinds, and the split is the point.  Some ask
+# what the pane *draws*: the identity, the window of turns, the way a yes/no
+# answer and a skip are shown.  The rest ask what it *cannot do*, by checking
+# that drawing it left the session, the question on screen, and the provider
+# call count exactly as it found them.  A conversation view that quietly asked
+# a question twice, or spent a model call per keystroke re-rendering history,
+# would look perfect in a browser and break the one property the whole
+# builder is built on.
+
+
+def _interview(app):
+    """The centre pane's own container in the element tree."""
+    return panes(app)[1]
+
+
+def _page_text(app) -> str:
+    """Every markdown body on the page, joined."""
+    return "\n".join(m.value for m in app.markdown)
+
+
+def _identity_block(app):
+    """
+    The container holding "ResumeAI" and "Resume assistant".
+
+    Drawn by ``_draw_conversation`` and the first thing in the pane after
+    its own title, so it is used here as the landmark the history is
+    measured from.  Found by shape for the same reason as everything else:
+    the test harness does not expose a keyed container's key.
+    """
+    for node in _descendants(_interview(app)):
+        if getattr(node, "type", None) != "flex_container":
+            continue
+
+        children = list(node.children.values())
+
+        if (
+            len(children) == 2
+            and type(children[0]).__name__ == "Markdown"
+            and children[0].value == "**ResumeAI**"
+            and type(children[1]).__name__ == "Caption"
+        ):
+            return node
+
+    return None
+
+
+def _structural_bodies(app) -> set:
+    """
+    The markdown bodies the interview draws for its own reasons.
+
+    Everything the pane shows that is not a recorded turn: the title, the
+    assistant's name, the section eyebrow, and the question.  The last two
+    are read off the current question rather than pattern-matched, because
+    they are drawn from the wording cache and the question script and
+    matching their shape would mean guessing.
+    """
+    known = {"### Build your resume", "**ResumeAI**"}
+
+    question = next(
+        (q for q in BUILDER_QUESTIONS if q.field_path == field(app)), None
+    )
+
+    if question is None:
+        return known
+
+    known.add(f"*{question.section.replace('_', ' ').title()}*")
+
+    result = app.session_state["builder_wording"].get(question.field_path)
+
+    if result is not None:
+        known.add(f"**{result.text}**")
+
+    return known
+
+
+def _history_block(app):
+    """
+    The container holding the drawn turns, or None if there is none.
+
+    Located by position and by content together, because neither is enough
+    alone.  Position - the first thing after the identity that holds only
+    markdown bodies - is needed because a single turn is one body in one
+    container, which is exactly the shape of the eyebrow and the question.
+    Content is needed for the same reason in reverse: with no transcript at
+    all, the first thing after the identity *is* the eyebrow, and position
+    alone would report an empty history as four turns of one.
+
+    The residual case is a candidate whose answer happens to read as the
+    eyebrow or the question; the stored turn is still theirs and still
+    verbatim, and the count line above the history would go out by one.
+    """
+    known = _structural_bodies(app)
+    identity = _identity_block(app)
+    seen_identity = False
+
+    for node in _descendants(_interview(app)):
+        if getattr(node, "type", None) != "flex_container":
+            continue
+
+        if node is identity:
+            seen_identity = True
+            continue
+
+        if not seen_identity:
+            continue
+
+        children = list(node.children.values())
+
+        if children and all(
+            type(child).__name__ == "Markdown" and child.value not in known
+            for child in children
+        ):
+            return node
+
+    return None
+
+
+def _history_bodies(app) -> list:
+    """The turns as drawn, in the order they are drawn."""
+    block = _history_block(app)
+
+    if block is None:
+        return []
+
+    return [child.value for child in block.children.values()]
+
+
+def _converse(app, count, gate="Yes"):
+    """
+    Answer until *count* turns are on the record.
+
+    Walks through the experience gate, because the sections behind it are
+    the ones with more than one question and a window of four is not
+    interesting without them.
+    """
+    app = goto(app, "has_experience")
+    app = step(app, answer=gate)
+
+    while len(session(app).transcript) < count:
+        before = field(app)
+
+        if before == "":
+            break
+
+        app = step(app)
+
+    return app
+
+
+# -- the pure mapping ------------------------------------------------------
+
+@pytest.mark.parametrize("stored, shown", [
+    ("True", "Yes"),
+    ("False", "No"),
+    ("", "Skipped"),
+    ("Ada Lovelace", "Ada Lovelace"),
+    ("Cut latency 40%\nOwned migration", "Cut latency 40%\nOwned migration"),
+    ("ada@example.test", "ada@example.test"),
+])
+def test_a_recorded_turn_is_shown_the_way_a_person_said_it(stored, shown):
+    """
+    The whole of the display logic, tested on its own.
+
+    A yes/no answer is stored as ``str(bool)`` and a skip as an empty
+    string, so those two are the only turns that are not shown as they
+    were recorded.  Everything else - including the newlines in a
+    one-per-line answer - is returned exactly as typed, which is the
+    property that stops this from being a rewriter.
+    """
+    assert ui_builder._history_body(stored) == shown
+
+
+def test_the_history_mapping_rewrites_nothing_but_the_three_cases():
+    """
+    Bounded on purpose: the function is a three-case mapping, not a filter.
+    A turn that merely looks odd must still come out whole, or the panel
+    would quietly be editing what a candidate typed.
+    """
+    awkward = [
+        "  leading and trailing  ",
+        "Yes",
+        "No",
+        "True story",
+        "false",
+        "one\ntwo\n\nfour",
+    ]
+
+    for text in awkward:
+        assert ui_builder._history_body(text) == text
+
+
+def test_the_history_mapping_takes_a_string_and_gives_one_back():
+    """
+    It cannot be given a session, so it cannot be given a way to write to
+    one.  Asserted on the signature rather than on the behaviour.
+    """
+    signature = inspect.signature(ui_builder._history_body)
+    parameters = list(signature.parameters)
+
+    assert parameters == ["content"]
+
+    for turn in ({"role": "user", "content": "True"},):
+        assert ui_builder._history_body(turn["content"]) == "Yes"
+        assert turn == {"role": "user", "content": "True"}, "input mutated"
+
+
+# -- what is drawn ---------------------------------------------------------
+
+def test_the_pane_names_the_assistant():
+    """
+    The identity is the line that makes the pane read as a conversation
+    rather than as a form with a log above it.  Two lines of text: no
+    avatar, no image, and no markup - ``st.markdown`` escapes its HTML and
+    this module never hands Streamlit raw HTML.
+    """
+    app = boot()
+    text = pane_text(app, 1)
+    captions = [c.value for c in app.caption]
+
+    assert "**ResumeAI**" in text
+    assert "Resume assistant" in captions
+
+
+def test_the_identity_is_text_and_nothing_else():
+    """
+    Stated as a property, because an avatar is the obvious next thing
+    someone would add here and it cannot be done without either an asset or
+    raw HTML, both of which this module does not do.
+    """
+    source = inspect.getsource(ui_builder._draw_conversation)
+
+    assert "st.image" not in source
+    assert "unsafe_allow_html" not in source
+    assert "<svg" not in source
+    assert "<img" not in source
+
+
+def test_an_empty_transcript_draws_no_history_block():
+    """
+    Question one is the first turn of every interview, so this is the most
+    common state there is.  An empty container would put a hollow box above
+    the question for every candidate who has not typed anything yet.
+    """
+    app = boot()
+
+    assert session(app).transcript == []
+    assert _history_block(app) is None
+    assert _history_bodies(app) == []
+
+
+def test_the_first_turn_appears_in_the_history():
+    app = step(boot(), answer="Ada Lovelace")
+
+    assert _history_bodies(app) == ["Ada Lovelace"]
+
+
+def test_only_the_recent_turns_are_drawn():
+    """
+    The pane shows the same window the interviewer is given as recent
+    context - ``CONTEXT_TURNS``, four - and not the whole interview.  A
+    33-question interview at 40px a turn is 1300px of answer beside a 560px
+    resume, which is the page scrolling that the preview height was reduced
+    to stop.
+    """
+    app = _converse(boot(), 9)
+    drawn = _history_bodies(app)
+    recorded = [
+        ui_builder._history_body(turn["content"])
+        for turn in session(app).transcript
+    ]
+
+    assert ui_builder.CONTEXT_TURNS == 4
+    assert len(drawn) == 4
+    assert drawn == recorded[-4:]
+
+
+def test_the_window_is_the_interviewers_own_not_a_second_constant():
+    """
+    Read from ``ats.builder.interviewer`` rather than declared here, so
+    what the candidate can see and what the assistant can hear cannot drift
+    apart.  A local constant would satisfy every test below and quietly
+    disagree with the prompt.
+    """
+    source = inspect.getsource(ui_builder)
+
+    assert "from ats.builder.interviewer import CONTEXT_TURNS" in source
+
+    names = {
+        node.id
+        for node in ast.walk(ast.parse(inspect.getsource(ui_builder)))
+        if isinstance(node, ast.Name)
+    }
+
+    assert "CONTEXT_TURNS" in names
+
+
+def test_older_turns_are_counted_in_one_line():
+    """
+    Said rather than drawn.  The count is a caption immediately above the
+    history, outside the history container - so it is not mistaken for a
+    turn and does not take the bubbles' styling.
+    """
+    app = _converse(boot(), 9)
+    recorded = len(session(app).transcript)
+    captions = [c.value for c in app.caption]
+
+    assert f"{recorded - 4} earlier turn(s)" in captions
+    assert "earlier turn(s)" not in pane_text(boot(), 1)
+
+
+def test_the_count_is_absent_while_everything_fits():
+    """
+    Otherwise question four says "0 earlier turns", which is noise.
+    """
+    app = _converse(boot(), 4)
+
+    assert not any("earlier" in c for c in app.caption)
+
+
+def test_a_yes_no_answer_is_shown_as_the_answer_given():
+    """
+    A bool is recorded as ``str(bool)``, so without a mapping the panel
+    would show a bubble reading "True".  Both directions, driven through
+    the real flow rather than by writing the session by hand.
+    """
+    app = goto(boot(), "has_experience")
+    app = step(app, answer="Yes")
+
+    assert "Yes" in _history_bodies(app)
+    assert "True" not in _history_bodies(app)
+
+    app = step(app, answer="No")
+
+    assert _history_bodies(app)[-1] == "No"
+    assert "False" not in _history_bodies(app)
+
+
+def test_a_skipped_question_is_shown_as_skipped():
+    """
+    A declined answer is recorded as an empty string and the question is
+    asked again, so the record has a turn with nothing in it.  An empty
+    bubble would read as a fault in the panel; "Skipped" is what happened.
+    """
+    app = step(boot(), answer="Ada Lovelace")
+    app = step(app, answer="")
+
+    assert session(app).transcript[-1]["content"] == ""
+    assert "Skipped" in _history_bodies(app)
+
+
+def test_a_multi_line_answer_keeps_its_line_breaks():
+    """
+    The bubbles are styled ``pre-wrap``, and this is the case that needs
+    it: a one-per-line answer is recorded verbatim with its newlines, and
+    without that rule the panel would collapse it into one run of text and
+    quietly lose the line breaks the candidate chose.
+    """
+    app = goto(step(goto(boot(), "has_experience"), answer="Yes"),
+               "experiences.bullets")
+    bullets = "Cut latency 40%\nOwned migration\nShipped the rewrite"
+    app = step(app, answer=bullets)
+
+    drawn = _history_bodies(app)
+
+    assert session(app).transcript[-1]["content"] == bullets
+    assert bullets in drawn
+
+    source = inspect.getsource(_styles().apply_builder_styles)
+
+    assert "white-space: pre-wrap" in source
+
+
+# -- what it cannot do -----------------------------------------------------
+
+def test_drawing_the_conversation_asks_no_question():
+    """
+    The structural guarantee, and the one that makes every other
+    conversation test safe.  ``_draw_conversation`` may call Streamlit's
+    drawing functions and ``_history_body``; it may not call anything in
+    the interview, so it cannot ask a question, cannot collect an answer,
+    and cannot write to the session.
+
+    Checked on the call graph rather than on the outcome, because an
+    outcome check passes just as well for a function that does the wrong
+    thing and happens to be corrected later in the same run.
+    """
+    tree = ast.parse(inspect.getsource(ui_builder._draw_conversation))
+
+    called = {
+        getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    }
+
+    allowed = {"container", "markdown", "caption", "_history_body", "len"}
+
+    assert called <= allowed, called
+
+    for forbidden in (
+        "next_question",
+        "submit_answer",
+        "apply_answer",
+        "generate",
+        "update_completion",
+        "record_user_answer",
+        "mark_question_asked",
+        "set_current_field",
+    ):
+        assert forbidden not in called, forbidden
+
+
+def test_drawing_the_conversation_writes_to_nothing():
+    """
+    No write to an attribute or a subscript anywhere in the function, which
+    is the shape every write to the profile, the transcript, ``asked`` or
+    ``current_field_path`` would have to take.
+
+    Local bindings are not writes: the function holds the turn count and
+    the hidden count in locals, which is arithmetic and not state.  So the
+    targets are examined rather than the assignments - a plain ``turns = x``
+    binds a name, and a ``session.transcript = x`` reaches into the
+    session.
+    """
+    tree = ast.parse(inspect.getsource(ui_builder._draw_conversation))
+
+    reaching = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, (ast.Attribute, ast.Subscript)):
+                    reaching.append(ast.dump(target))
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign, ast.Delete)):
+            reaching.append(type(node).__name__)
+
+    assert reaching == [], reaching
+
+
+def test_drawing_the_conversation_does_not_mutate_the_transcript():
+    """
+    The history is the flow's record, read back.  A renderer that appended
+    to it would make every rerun add a turn, and the window would be full of
+    questions the candidate was never asked.
+    """
+    app = _converse(boot(), 6)
+    before = [dict(turn) for turn in session(app).transcript]
+
+    for _ in range(5):
+        app.run()
+
+    assert session(app).transcript == before
+
+
+def test_five_reruns_cost_no_provider_call_and_no_turn():
+    """
+    The rerun properties together, because they are the same property seen
+    three ways: drawing a conversation is not asking a question.  Streamlit
+    re-runs the whole script on every keystroke, so a history that reached
+    the model - or the flow - would pay for it every time.
+    """
+    app = _converse(boot(), 6)
+    calls = app.session_state["fixture_generator_calls"]
+    turns = [dict(turn) for turn in session(app).transcript]
+    current = field(app)
+    current_path = session(app).current_field_path
+    wording = len(app.session_state["builder_wording"])
+
+    for _ in range(5):
+        app.run()
+
+    assert app.session_state["fixture_generator_calls"] == calls
+    assert session(app).transcript == turns
+    assert field(app) == current
+    assert session(app).current_field_path == current_path
+    assert len(app.session_state["builder_wording"]) == wording
+
+
+def test_the_question_on_screen_is_the_one_the_flow_asked():
+    """
+    Drawn above and below the conversation, but decided by the same call:
+    ``_draw_interview`` still asks ``next_question`` once, after the
+    conversation has been drawn, and hands the result to the unchanged
+    ``_draw_question``.
+    """
+    app = _converse(boot(), 6)
+    before = field(app)
+
+    assert before
+    assert len(_history_bodies(app)) == 4
+
+    source = inspect.getsource(ui_builder._draw_interview)
+
+    assert source.index("_draw_conversation(session)") < source.index(
+        "next_question(session)"
+    )
+    assert source.count("next_question(") == 1
+
+
+def test_the_live_question_is_still_the_only_prominent_one():
+    """
+    The Phase 2B hierarchy has to survive a conversation appearing above it.
+    The wording is still alone in its own container at question scale, so a
+    turn in the history cannot be mistaken for the question being asked.
+    """
+    app = _converse(boot(), 6)
+    bodies = _solitary_bodies(_interview(app))
+
+    assert len(bodies) == 2, bodies
+    assert bodies[0].startswith("*")
+    assert bodies[1].startswith("**")
+
+
+def test_the_whole_interview_still_completes_with_a_conversation():
+    """
+    End to end: the walk that every earlier property in this suite assumed
+    still works with the conversation drawn on every run.
+    """
+    app = complete_interview(boot())
+
+    assert session(app).complete is True
+    assert len(downloads(app)) == 2
+    assert "Ada Lovelace" in resume_html(app)
+
+
+def test_start_over_clears_the_conversation():
+    """
+    Start over replaces the session, so the transcript goes with it and the
+    history block goes with the transcript.  Had the history been held
+    anywhere else it would have outlived the interview it belonged to.
+    """
+    app = _converse(boot(), 5)
+
+    assert _history_bodies(app)
+
+    button(app, "Start over").click().run()
+
+    assert session(app).transcript == []
+    assert _history_block(app) is None
+    assert field(app) == "contact.full_name"
+    assert "ResumeAI" in pane_text(app, 1), "the identity stays"
+
+
+def test_the_provider_less_builder_still_has_a_conversation():
+    """
+    With no model at all the wording falls back to the written question and
+    the answers are still recorded, so the pane fills exactly as it does
+    with a provider.  Nothing in the conversation depends on the AI.
+    """
+    app = boot(NO_PROVIDER_FIXTURE)
+    app = step(app, answer="Ada Lovelace")
+    app = step(app, answer="ada@example.test")
+
+    assert not app.exception
+    assert _history_bodies(app) == ["Ada Lovelace", "ada@example.test"]
+    assert "What is your full name?" not in _history_bodies(app)
+    assert preview(app) is not None
+
+
+# -- what must not have moved ---------------------------------------------
+
+def test_answer_is_still_the_first_button():
+    """
+    The rest of this suite presses ``button[0]`` to answer a question, and
+    a history that drew a control above the form would silently break that
+    - and, worse, would put a clickable thing between the candidate and the
+    question.  The conversation draws no controls at all.
+    """
+    app = _converse(boot(), 6)
+
+    assert [b.label for b in app.button][0] == "Answer"
+
+    source = inspect.getsource(ui_builder._draw_conversation)
+
+    for widget in ("button", "form", "text_input", "text_area", "radio"):
+        assert f"st.{widget}" not in source, widget
+
+
+def test_the_controls_are_still_a_two_by_two_grid_under_the_conversation():
+    """
+    Phase 2B's shape, still in the same place: the conversation is drawn
+    above the question, and the section controls are still below it.
+    """
+    app = _converse(boot(), 6)
+    rows = _control_grid(app)
+
+    assert len(rows) == 2
+
+    source = inspect.getsource(ui_builder._draw_interview)
+
+    assert source.index("_draw_conversation(session)") < source.index(
+        "_section_controls(session)"
+    )
+
+
+def test_the_conversation_maps_a_yes_no_answer_without_changing_the_bool():
+    """
+    The conversation shows what a yes/no answer is *displayed* as, "Yes" or
+    "No".  It must not become what is *stored*: that is a display mapping,
+    and the bool underneath has to be untouched or ``answers`` loses the
+    guarantee that it is being handed a real one.
+    """
+    app = goto(boot(), "has_experience")
+
+    assert app.radio
+    assert not app.text_input
+
+    app = step(app, answer="Yes")
+
+    assert session(app).profile.has_experience is True
+    assert not isinstance(session(app).profile.has_experience, str)
+    assert session(app).transcript[-1]["content"] == "True"
+    assert _history_bodies(app)[-1] == "Yes"
+
+
+def test_the_widget_keys_are_unchanged_by_the_conversation():
+    """
+    The key is what makes an answer survive a rerun, and it is built from
+    the field path, the section and the round.  Nothing in the conversation
+    reads or writes it, which is asserted here on the key itself.
+    """
+    app = _converse(boot(), 6)
+
+    assert app.text_input[0].key.startswith("builder_answer::")
+    assert "experience" in app.text_input[0].key or "education" in (
+        app.text_input[0].key
+    )
+
+
+def test_the_optimizer_still_draws_no_conversation(monkeypatch):
+    """
+    The identity and the history are keyed to the builder's own containers,
+    and the analyzer does not draw them.  Checked on the screen rather than
+    on the stylesheet, because the screen is what a candidate would see.
+    """
+    landing = _landing()
+    app = landing.boot(monkeypatch)
+    button(app, landing.OPTIMIZE_CTA).click().run()
+
+    assert "Resume assistant" not in _page_text(app)
+    assert not any("earlier turn(s)" in c.value for c in app.caption)
+
+
+# -- the stylesheet --------------------------------------------------------
+
+def test_the_conversation_has_rules_of_its_own():
+    """
+    Both keys are styled.  A key with no rule would not fail visibly - the
+    history would simply arrive unstyled, as a stack of grey paragraphs -
+    so it is asserted here rather than left to be noticed.
+    """
+    found = selectors(builder_css())
+
+    for key in (ui_builder.IDENTITY_KEY, ui_builder.TRANSCRIPT_KEY):
+        assert any(key in line for line in found), key
+
+
+def test_the_history_is_bounded_and_scrollable():
+    """
+    The two properties that keep a 33-question interview from pushing the
+    page to three times the height of the resume beside it.
+
+    ``flex: 0 0 auto`` is part of it.  Streamlit hands every keyed
+    container ``flex: 1 1 0%%`` - a basis of zero plus permission to shrink
+    - so without it the block was measured at 18px whatever it held.
+
+    The height is asserted as a fixed ``height`` rather than a
+    ``max-height`` because that is the form that survives the surrounding
+    layout.  Sizing the box from its content does not work here however it
+    is spelled: with ``max-height``, with ``height: fit-content`` and with
+    ``height: auto`` the block came back 16px - one bubble's padding and
+    border - short of its own content at every turn count tried, and the
+    turn it cut was always the newest one.  An explicit height is the one
+    form the surrounding layout cannot compress, and it also keeps the log
+    from resizing under the candidate as answers accumulate.
+    """
+    css = builder_css()
+    found = [
+        line for line in selectors(css)
+        if ui_builder.TRANSCRIPT_KEY in line
+    ]
+    block = next(line for line in found if line.endswith("]"))
+    body = _declarations_of(css, block)
+
+    assert "height: 11rem" in body
+    assert "overflow-y: auto" in body
+    assert "flex: 0 0 auto" in body
+    assert "max-height" not in body
+
+
+def test_the_conversation_reaches_no_streamlit_chrome_and_nothing_global():
+    """
+    The same two rules the rest of the sheet is held to, checked over the
+    conversation's own selectors specifically: no ``data-testid``, and no
+    bare ``p`` that would style the whole app.
+    """
+    found = selectors(builder_css())
+    conversation = [
+        line
+        for line in found
+        if ui_builder.IDENTITY_KEY in line or ui_builder.TRANSCRIPT_KEY in line
+    ]
+
+    assert conversation
+
+    for line in conversation:
+        first = line.split(",")[0].strip()
+        assert first.startswith("div[class~="), line
+        assert "st-key-resumeai-" in first, line
+
+    for tag in ("p", "h1", "h2", "h3", "input", "textarea", "iframe", "button"):
+        bare = [
+            line for line in conversation
+            if line.split(",")[0].strip() == tag
+        ]
+        assert bare == [], (tag, bare)
+
+    assert "data-testid" not in builder_css()
+

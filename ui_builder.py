@@ -60,6 +60,7 @@ from ats.builder import (
     update_completion,
 )
 from ats.builder.completeness import profile_missing_fields
+from ats.builder.interviewer import CONTEXT_TURNS
 from ats.builder.questions import (
     BOOL,
     LINES,
@@ -173,6 +174,19 @@ EYEBROW_KEY = "resumeai-eyebrow"
 QUESTION_KEY = "resumeai-question"
 REQUIRED_KEY = "resumeai-required"
 CONTROLS_KEY = "resumeai-controls"
+
+# Keys for the two parts of the conversation that is drawn above the live
+# question: who is asking, and what the candidate has said so far.
+#
+# Same handle-not-tag-name reasoning as the three above.  The identity is a
+# keyed container rather than markup in the pane's markdown body for the
+# reason ``NAV_LINK_KEYS`` gives - ``st.markdown`` escapes its HTML, so a
+# div written there arrives as visible angle brackets - and the transcript
+# needs one for the other reason: it is a bounded, scrollable region with
+# its own bubbles, which cannot be told apart from the question's own
+# paragraphs by anything except a class of its own.
+IDENTITY_KEY = "resumeai-identity"
+TRANSCRIPT_KEY = "resumeai-transcript"
 
 # The section controls as rows, left to right.
 #
@@ -320,6 +334,120 @@ def _reopen_experience_gate(session: BuilderSession) -> None:
     session.asked.discard(_EXPERIENCE_GATE)
     session.profile.has_experience = None
     update_completion(session)
+
+
+# ---------------------------------------------------------------------------
+# The conversation above the question
+# ---------------------------------------------------------------------------
+#
+# The centre pane reads as a conversation: who is asking, what the candidate
+# has already said, and then the question they are being asked now.  The
+# history is not a new record - it is ``session.transcript``, which the flow
+# has been writing all along for exactly this purpose - read back and drawn.
+# Nothing here appends to it, and there is no second copy anywhere.
+#
+# The transcript holds *user* turns only, and that is a property the rest of
+# the package deliberately enforces rather than an oversight: a turn records
+# what was said, and the only thing this package writes to it is the
+# candidate's own words.  So the history below is one-sided on purpose.
+# Reconstructing which question produced which answer would mean either
+# re-deriving the ask order - which is ``flow``'s job, not this pane's - or
+# keeping a second ordered record, and neither is worth a list of strings.
+# The question being asked now is drawn separately, in its own keyed block,
+# so the live question never has to be told apart from the history.
+
+
+def _history_body(content: str) -> str:
+    """
+    How one recorded turn is shown.
+
+    A pure mapping from what the transcript holds to what the pane draws,
+    and nothing else.  It takes a string, it returns a string, and it does
+    not touch the session - the record of what was said is not the record of
+    how it is displayed, and this function is the whole of the difference
+    between them.
+
+    Three cases are not verbatim:
+
+    * A yes/no answer is recorded as ``str(bool)`` - ``apply_answer`` hands
+      ``record_user_answer`` whatever the candidate gave, and a bool stringifies
+      - so it comes back as ``"True"`` or ``"False"``.  A chat bubble
+      reading "True" is not a conversation, so it is shown as the answer
+      the candidate actually gave.
+    * A skipped or declined answer is recorded as an empty string, and an
+      empty bubble would read as a rendering fault.  It is shown as the
+      fact it is: the question was put and deliberately not answered.
+    * Everything else is returned exactly as typed, newlines included.  The
+      stylesheet pairs ``pre-wrap`` with this, so a multi-line answer keeps
+      the candidate's own line breaks instead of collapsing into one run of
+      text.
+
+    The bool mapping is a display decision made without the question's
+    declared kind, because the transcript does not carry it.  A candidate
+    who typed the literal word "True" into a text question is therefore
+    shown "Yes".  Nothing is lost and nothing is written - the transcript
+    still holds exactly what they said - but the pane is choosing to read
+    a bare bool string as the answer it came from.
+    """
+    if content == "True":
+        return "Yes"
+
+    if content == "False":
+        return "No"
+
+    if content == "":
+        return "Skipped"
+
+    return content
+
+
+def _draw_conversation(session: BuilderSession) -> None:
+    """
+    Draw who is asking, and what has been said so far.
+
+    A reader.  Every line of the interview's behaviour is in ``flow`` and
+    ``answers``; this opens no question, collects no answer, and writes to
+    nothing.  That is what makes the pane free to be reshaped: there is no
+    behaviour here for a layout to break.
+
+    Two things are drawn, in this order.
+
+    The identity is always there.  It is two lines of text and nothing else
+    - no avatar, no image, no markup - because ``st.markdown`` escapes its
+    HTML and this module never passes raw HTML to Streamlit.  A keyed
+    container is the same handle the panes and the nav labels use, and it
+    is enough for the stylesheet to make the name read as a presence.
+
+    The history is drawn only when there is any.  Question one is the first
+    turn of every interview, so an empty container would put a hollow box
+    above the question for the most common state there is.
+
+    How much is drawn is ``CONTEXT_TURNS`` - four - read from
+    ``ats.builder.interviewer`` rather than declared here.  That is the same
+    number the model is given as recent conversation when it rewords the
+    next question, so what the candidate can see and what the assistant can
+    hear are the same window, and a second constant could only drift from
+    it.  Older turns are counted in one line rather than drawn: a
+    33-question interview would otherwise push the pane to three times the
+    height of the resume beside it.
+    """
+    with st.container(key=IDENTITY_KEY):
+        st.markdown("**ResumeAI**")
+        st.caption("Resume assistant")
+
+    turns = session.transcript
+
+    if not turns:
+        return
+
+    hidden = len(turns) - CONTEXT_TURNS
+
+    if hidden > 0:
+        st.caption(f"{hidden} earlier turn(s)")
+
+    with st.container(key=TRANSCRIPT_KEY):
+        for turn in turns[-CONTEXT_TURNS:]:
+            st.markdown(_history_body(turn["content"]))
 
 
 # ---------------------------------------------------------------------------
@@ -734,8 +862,8 @@ def _draw_interview(
     interviewer: Interviewer,
 ) -> None:
     """
-    The centre pane: one question, one answer, and the controls that let
-    the candidate go back for more.
+    The centre pane: who is asking, what has been said, the question now,
+    the answer, and the controls that let a candidate go back for more.
 
     Unchanged in behaviour from the single-column screen.  It is a
     function of ``next_question`` and ``submit_answer`` alone, and every
@@ -743,6 +871,12 @@ def _draw_interview(
     costing one provider call per question, a yes/no question arriving as
     a real bool, a declined required question staying on screen - is a
     property of that flow and survives being drawn in a column.
+
+    The conversation above the question is drawn from the same session and
+    changes none of that.  ``_draw_conversation`` reads the transcript and
+    draws; it asks nothing, so the question on screen when it returns is
+    the question the flow had already decided on, and the one the candidate
+    is about to answer.
     """
     st.markdown("### Build your resume")
     st.caption(
@@ -754,6 +888,8 @@ def _draw_interview(
 
     if notice:
         st.warning(notice)
+
+    _draw_conversation(session)
 
     upcoming = next_question(session)
 

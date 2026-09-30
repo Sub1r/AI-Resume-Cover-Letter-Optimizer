@@ -380,6 +380,126 @@ def apply_builder_styles():
             background: #2563eb;
         }
 
+        /* -- The conversation ------------------------------------------- */
+
+        /* Two keyed containers above the live question: who is asking, and
+           what the candidate has already said.
+
+           The identity is text and nothing else.  No avatar, no image, no
+           markup: ``st.markdown`` escapes its HTML and this stylesheet is
+           never handed raw HTML, so a glyph would have to be a real
+           character in a markdown body and a picture would have to be an
+           asset.  Two lines in the pane's own visual language establish the
+           presence at a fraction of the width an avatar column would take
+           from a 391px pane, and the width matters - the 2x2 control grid
+           below is already close to its narrowest. */
+        div[class~="st-key-resumeai-identity"] p {
+            margin: 0 0 0.1rem 0;
+            color: #0f172a;
+        }
+
+        div[class~="st-key-resumeai-identity"] strong {
+            color: #0f172a;
+            font-size: 0.95rem;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        /* The role line - the caption Streamlit draws second, and reached by
+           its position rather than by ``p:last-child``, which cannot work
+           here.  Streamlit wraps each of the two bodies in its own element
+           container, so *both* paragraphs are the last child of their own
+           parent and a ``:last-child`` rule matches the name as well: it
+           came out reading "RESUMEAI" rather than "ResumeAI".  There is no
+           class on the caption to hang a rule on either - it renders as a
+           bare paragraph - so it is addressed as the second element. */
+        div[class~="st-key-resumeai-identity"] > div:nth-child(2) p {
+            color: #94a3b8;
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            margin: 0;
+        }
+
+        /* The history.  Bounded height with its own scrollbar, so the
+           pane does not grow with the interview: 33 turns at 40px each
+           would be 1300px of answer beside a 560px resume, and the page
+           would start scrolling again - which is the thing the preview
+           height was reduced to stop.  The turns shown are the same four
+           the interviewer is given as recent context, and older ones are
+           counted in one line above.
+
+            ``flex: 0 0 auto`` is load-bearing, on the block *and* on the
+            wrapper Streamlit puts around it.  Every keyed container is
+            handed ``flex: 1 1 0%%`` - a basis of zero plus permission to
+            shrink - and the wrapper around it is a flex column that shrinks
+            too, so left alone the block was measured at 18px whatever it
+            held.  The wrapper has no class to hang a rule on, so it is
+            reached by the child it directly contains - the same shape the
+            rail divider uses, and the same reason.
+
+            The height is a fixed 11rem rather than ``max-height`` over a
+            content height, and that is a measured result rather than a
+            preference.  Sizing the box from its content does not work here
+            however it is spelled: with ``max-height``, with ``height:
+            fit-content``, and with ``height: auto`` the block came back
+            16px - one bubble's padding and border - short of its own
+            content at every turn count tried, and the turn it cut was
+            always the newest one.  Padding the box, dropping the trailing
+            margin, and letting the overflow show all left the same 16px
+            gap, because the shortfall is imposed from outside the element
+            rather than computed inside it.  An explicit height is the one
+            form the surrounding layout cannot compress, and with it all
+            bubbles measured fully visible from one turn through seven.  A
+            steady panel height is the better behaviour anyway: the log
+            does not resize under the candidate as answers accumulate. */
+        div[class~="st-key-resumeai-transcript"] {
+            flex: 0 0 auto;
+            height: 11rem;
+            overflow-y: auto;
+            margin: 0.5rem 0 0.75rem 0;
+        }
+
+        div[class~="st-key-resumeai-builder"] div:has(> div[class~="st-key-resumeai-transcript"]) {
+            flex: 0 0 auto;
+        }
+
+        /* And on each turn inside it.  The block is a flex column and every
+           turn is wrapped in an element container that Streamlit also
+           allows to shrink, so the same rule is repeated at the third
+           level rather than assumed to follow from the two above it. */
+        div[class~="st-key-resumeai-transcript"] > div {
+            flex: 0 0 auto;
+        }
+
+        /* One bubble per turn, right-biased so the assistant's side of the
+           pane stays on the left and the candidate's stays on the right.
+           ``pre-wrap`` is load-bearing rather than cosmetic: a one-per-line
+           answer is recorded verbatim, newlines included, and without this
+           it would collapse into one run of text and quietly lose the
+           candidate's own line breaks.  ``overflow-wrap`` handles the
+           unbroken strings - a long email or URL - that have nowhere to
+           wrap otherwise. */
+        div[class~="st-key-resumeai-transcript"] p {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            color: #334155;
+            font-size: 0.85rem;
+            line-height: 1.4;
+            background: #f1f5f9;
+            border: 1px solid rgba(15, 23, 42, 0.07);
+            border-radius: 12px;
+            padding: 0.4rem 0.6rem;
+            margin: 0 0 0.35rem 0;
+            max-width: 88%;
+            margin-left: auto;
+        }
+
+        div[class~="st-key-resumeai-transcript"] p:last-child {
+            margin-bottom: 0;
+        }
+
         /* -- The interview pane ----------------------------------------- */
 
         div[class~="st-key-resumeai-interview"] {
