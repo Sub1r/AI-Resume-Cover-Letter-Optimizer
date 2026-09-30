@@ -22,7 +22,7 @@ from response_parser import parse_ai_response
 from ui_components import display_analysis_dashboard, visible_ai_sections
 from ui_builder import render_builder
 from ui_landing import render_home
-from styles import apply_custom_styles
+from styles import apply_builder_styles, apply_custom_styles
 from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_styles import RewriteStyle
@@ -313,6 +313,11 @@ text_generator, generator_error = _build_generator(ai_provider, selected_model)
 # opposite case - every one of its outputs is generated, so with no
 # provider there is nothing at all for it to show.
 if app_mode == MODE_BUILD:
+    # The builder's own stylesheet, drawn here rather than inside
+    # ``render_builder`` so the composition root stays the only place that
+    # decides how a workspace is themed.  Every rule in it is scoped to
+    # the builder's container, so the optimizer below is untouched.
+    apply_builder_styles()
     render_builder(text_generator)
     st.stop()
 

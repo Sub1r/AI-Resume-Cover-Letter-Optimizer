@@ -99,6 +99,34 @@ _YES_NO = ("Yes", "No")
 
 _PREVIEW_HEIGHT = 1400
 
+# The workspace frame.  One container around the whole screen, so the
+# stylesheet has a single element to scope every Builder rule to - the
+# optimizer draws through the same global theme and must not be reached.
+BUILDER_KEY = "resumeai-builder"
+
+# The three panes of the workspace, as relative widths: a narrow rail, the
+# interview, and the document.  ``vertical_alignment`` matters because the
+# rails are short and the interview is tall; without it Streamlit centres
+# each pane in the row and the navigation floats halfway down the page.
+_COLUMN_SPEC = [0.7, 1.5, 1.8]
+
+# Keys for the three panes.  Named so the stylesheet can target a panel
+# without reaching for a heading or a position, and so a reader can see the
+# whole layout in one glance.
+NAV_KEY = "resumeai-nav"
+INTERVIEW_KEY = "resumeai-interview"
+PREVIEW_KEY = "resumeai-preview"
+
+# Keys for the two navigation labels.  Containers rather than markup inside
+# a markdown body, because ``st.markdown`` escapes its HTML: a ``<div>``
+# written there arrives as visible angle brackets.  A keyed container is
+# the same handle the panes use, so the stylesheet reaches both without
+# ever being handed raw HTML.
+NAV_LINK_KEYS = {
+    "Build Resume": "resumeai-nav-build",
+    "Optimize Resume": "resumeai-nav-optimize",
+}
+
 
 # ---------------------------------------------------------------------------
 # Session wiring
@@ -376,27 +404,54 @@ def _submit_turn(
 # ---------------------------------------------------------------------------
 
 
-def _draw_result(session: BuilderSession) -> None:
+def _draw_preview(session: BuilderSession) -> None:
     """
-    Show the finished resume and let the candidate take it away.
+    The resume as it currently stands, beside the question that is filling
+    it in.
 
-    Rendered from the profile, through the same projection the tests
-    cover, so what is previewed is what is downloaded.  The HTML goes
-    into a sandboxed iframe rather than into the page: it carries its own
-    stylesheet, and injecting that into the app's DOM would let a resume's
-    CSS restyle the surrounding application.
+    Rendered from the profile through the same projection the tests cover,
+    so what is previewed is what is downloaded - there is deliberately no
+    second representation of the resume anywhere in this module.
+
+    It draws on every run, including the first.  An empty profile renders
+    to a header and nothing else rather than failing, so a candidate can
+    watch their answer appear in the document instead of being asked to
+    imagine it and then discovering the result at the very end.
+
+    Nothing is cached here.  The profile is the only source, Streamlit
+    re-runs the whole script on every interaction, and ``submit_answer``
+    mutates that profile in place - so re-rendering is what keeps the two
+    panes in step, and a cache would be the one thing that could let them
+    drift apart.
+
+    The HTML goes into a sandboxed iframe rather than into the page: it
+    carries its own stylesheet, and injecting that into the app's DOM would
+    let a resume's CSS restyle the surrounding application.
     """
     profile = session.profile
-    sections = render_resume_sections(profile)
 
     st.markdown("### Your resume")
 
-    if session.profile.target_role:
+    if profile.target_role:
         st.caption(f"Built for: {profile.target_role}")
 
+    sections = render_resume_sections(profile)
     html = render_resume_html(sections)
+
     st.iframe(html, width="stretch", height=_PREVIEW_HEIGHT)
 
+    return sections, html
+
+
+def _draw_downloads(sections, html: str) -> None:
+    """
+    Let the candidate take the finished resume away.
+
+    Offered only once the profile is complete, because before that there is
+    nothing to hand over - a PDF of half a resume is a worse outcome than a
+    visible empty preview and a question still to answer.  The preview
+    itself is not gated this way; see ``_draw_preview``.
+    """
     st.download_button(
         "Download resume (PDF)",
         data=render_resume_pdf(sections),
@@ -498,6 +553,35 @@ def _draw_progress(session: BuilderSession) -> None:
 
 
 # ---------------------------------------------------------------------------
+# The workspace rail
+# ---------------------------------------------------------------------------
+
+
+def _draw_nav(session: BuilderSession) -> None:
+    """
+    The workspace rail: what this screen is, and where it can go.
+
+    Labels rather than buttons, on purpose.  The two workspaces already
+    exist and are reached from the landing page and the sidebar, so the
+    rail's job is to say where a candidate is, not to add a third way in.
+    Drawing a button that had nothing behind it would be the fake
+    functionality this screen is supposed to be moving away from.
+
+    The progress bar and the recorded-so-far counts belong here too: both
+    are status, and status is what a rail is for.
+    """
+    st.markdown("**ResumeAI**")
+
+    for link, key in NAV_LINK_KEYS.items():
+        with st.container(key=key):
+            st.markdown(link)
+
+    _draw_progress(session)
+
+    _draw_summary(session)
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -510,29 +594,70 @@ def render_builder(text_generator: TextGenerator | None) -> None:
     The interview does not need one: ``Interviewer`` falls back to the
     written question, and the whole flow is deterministic, so a candidate
     can complete a resume with no model reachable at all.  The optimizer
-    has no such fallback - every one of its outputs is generated - which
-    is why the app stops that path but lets this one run.
+    has no such fallback - every one of its outputs is generated - which is
+    why the app stops that path but lets this one run.
 
     The whole screen is a pure function of the session: read the next
     question, draw it, collect an answer, hand it over, and let Streamlit
     re-enter.  There is no step to advance and no page to navigate back
     from, because the session already knows what comes next.
 
-    Note the order of the two checks below.  "There is another question"
-    is asked *before* "the profile is complete enough to render", and
-    that order is load-bearing.  ``session.complete`` and "the interview
-    has finished" are different claims, and they come apart in a way a
-    candidate would notice: a new job needs only a company and a role for
-    ``completeness`` to be satisfied, so opening a second one on a
-    finished resume would flip ``complete`` after two answers and the
-    interview would stop mid-job.  The candidate would get a resume with
-    a second job carrying no dates and no accomplishments, having been
-    asked about neither.  Presence of a question is the safer test, and it
-    is also the more honest one - it is what the flow actually knows.
+    The screen is three panes and one flow.  Left is the rail, centre is
+    the interview, right is the resume being written - and the same
+    ``next_question`` decision drives all three, so they cannot disagree
+    about where the candidate is.  Nothing here decides anything new about
+    the interview; the panes only decide where things are drawn.
+
+    Note the order of the two checks in the centre pane.  "There is
+    another question" is asked *before* "the profile is complete enough to
+    render", and that order is load-bearing.  ``session.complete`` and
+    "the interview has finished" are different claims, and they come apart
+    in a way a candidate would notice: a new job needs only a company and
+    a role for ``completeness`` to be satisfied, so opening a second one on
+    a finished resume would flip ``complete`` after two answers and the
+    interview would stop mid-job.  The candidate would get a resume with a
+    second job carrying no dates and no accomplishments, having been asked
+    about neither.  Presence of a question is the safer test, and it is
+    also the more honest one - it is what the flow actually knows.
     """
     session = _session()
     interviewer = Interviewer(text_generator)
 
+    with st.container(key=BUILDER_KEY):
+        nav, interview, preview = st.columns(
+            _COLUMN_SPEC,
+            gap="medium",
+            vertical_alignment="top",
+        )
+
+        with nav, st.container(key=NAV_KEY):
+            _draw_nav(session)
+
+        with interview, st.container(key=INTERVIEW_KEY):
+            _draw_interview(session, interviewer)
+
+        with preview, st.container(key=PREVIEW_KEY):
+            sections, html = _draw_preview(session)
+
+            if session.complete:
+                _draw_downloads(sections, html)
+
+
+def _draw_interview(
+    session: BuilderSession,
+    interviewer: Interviewer,
+) -> None:
+    """
+    The centre pane: one question, one answer, and the controls that let
+    the candidate go back for more.
+
+    Unchanged in behaviour from the single-column screen.  It is a
+    function of ``next_question`` and ``submit_answer`` alone, and every
+    one of the properties the builder is tested for - the wording cache
+    costing one provider call per question, a yes/no question arriving as
+    a real bool, a declined required question staying on screen - is a
+    property of that flow and survives being drawn in a column.
+    """
     st.markdown("### Build your resume")
     st.caption(
         "Answer one question at a time. Nothing is guessed or rewritten - "
@@ -544,8 +669,6 @@ def render_builder(text_generator: TextGenerator | None) -> None:
     if notice:
         st.warning(notice)
 
-    _draw_progress(session)
-
     upcoming = next_question(session)
 
     if upcoming is not None:
@@ -555,11 +678,7 @@ def render_builder(text_generator: TextGenerator | None) -> None:
 
         return
 
-    _draw_summary(session)
-
-    if session.complete:
-        _draw_result(session)
-    else:
+    if not session.complete:
         _draw_stalled(session)
 
     st.divider()
