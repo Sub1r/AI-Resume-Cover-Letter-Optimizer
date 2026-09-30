@@ -97,7 +97,29 @@ _EXPERIENCE_GATE = "has_experience"
 
 _YES_NO = ("Yes", "No")
 
-_PREVIEW_HEIGHT = 1400
+# The widget's label is the question, and the question is already on screen
+# a line above the widget.  Named once so the value is greppable and so
+# every widget in the interview is hidden the same way - a keyword in
+# three places is three chances to spell it differently.
+_HIDDEN_LABEL = "collapsed"
+
+# The height of the live preview, in pixels.
+#
+# This is the one number that used to decide the height of the whole
+# workspace, because the preview pane is the tallest of the three and the
+# frame takes the height of its tallest child.  At 1400 the document was
+# given more room than it could use - an empty profile renders to about
+# 80px, so question one was 1300px of grey - and the page grew to 1562px
+# against a 1105px viewport, meaning a candidate scrolled to answer the
+# first question.
+#
+# The value is now a workspace decision rather than a document decision: it
+# is tall enough to show most of a page of a finished resume at a glance,
+# and the frame scrolls inside it for the rest, so the interview beside it
+# stays on screen.  The renderer's own ``.resume`` rules are untouched, and
+# the preview is re-rendered from the profile on every run exactly as
+# before - only the box it is drawn in is smaller.
+_PREVIEW_HEIGHT = 560
 
 # The workspace frame.  One container around the whole screen, so the
 # stylesheet has a single element to scope every Builder rule to - the
@@ -108,7 +130,15 @@ BUILDER_KEY = "resumeai-builder"
 # interview, and the document.  ``vertical_alignment`` matters because the
 # rails are short and the interview is tall; without it Streamlit centres
 # each pane in the row and the navigation floats halfway down the page.
-_COLUMN_SPEC = [0.7, 1.5, 1.8]
+#
+# The document is given the largest share because it is the one pane whose
+# content has a natural width: the renderer draws the resume into a box
+# capped at 760px, and inside the 456px frame the interview column used to
+# get, that cap could never bind and the resume came out as a 438px column
+# of text.  The rail and the interview give up a little width to it, which
+# the interview can afford - a 390px form is a comfortable one, and its
+# controls are a 2x2 grid rather than a row of four.
+_COLUMN_SPEC = [0.6, 1.5, 2.1]
 
 # Keys for the three panes.  Named so the stylesheet can target a panel
 # without reaching for a heading or a position, and so a reader can see the
@@ -126,6 +156,34 @@ NAV_LINK_KEYS = {
     "Build Resume": "resumeai-nav-build",
     "Optimize Resume": "resumeai-nav-optimize",
 }
+
+# Keys for the three parts of the question, and for the grid of section
+# controls underneath it.
+#
+# These exist for the same reason the nav labels do, and for one more: a
+# bare ``em`` or ``strong`` is not a handle.  The stylesheet that gives the
+# question its hierarchy once targeted ``h3 em`` and ``h3 strong``, and
+# matched nothing - ``st.markdown`` emits ``<p><em>`` and
+# ``<p><strong>``, so the eyebrow drew as plain 16px body text and the
+# question as 16px semi-bold, while the field name it drew underneath as a
+# 28px ``st.subheader`` was the largest thing on the screen.  A keyed
+# container is something the stylesheet can be certain about, so the
+# hierarchy is hung off these rather than off a tag name.
+EYEBROW_KEY = "resumeai-eyebrow"
+QUESTION_KEY = "resumeai-question"
+REQUIRED_KEY = "resumeai-required"
+CONTROLS_KEY = "resumeai-controls"
+
+# The section controls as rows, left to right.
+#
+# A single row of four was the wrong shape for the pane: at 361px of inner
+# width it handed each label a 78px column, and ``use_container_width``
+# removed the only thing that would have stopped the text wrapping - so
+# "Add another qualification" drew as a 275px tall button wrapping over
+# twelve lines, and the four of them pushed the real controls off the
+# bottom of the panel.  Two columns gives each label room to sit on one or
+# two lines at full width.  The order the controls appear in is unchanged.
+_CONTROLS_PER_ROW = 2
 
 
 # ---------------------------------------------------------------------------
@@ -310,15 +368,26 @@ def _draw_answer_input(question) -> object:
     ``BUILDER_QUESTIONS`` and nothing else.  This is a rendering
     decision, not an interpretation: the widget collects, and
     ``answers`` still decides what the collected text means.
+
+    The label is the question's own text, kept on the widget - that is
+    what associates the answer with the question for a screen reader -
+    but not shown.  It was previously drawn visibly *underneath* the
+    wording the candidate was reading, so the same question appeared
+    twice on the panel.  ``label_visibility`` is Streamlit's own way of
+    saying that: the label stays in the element and in the DOM, and the
+    browser is told not to render it.
     """
     key = _answer_key(question.field_path)
+    label = question.question
+    hidden = dict(label_visibility=_HIDDEN_LABEL)
 
     if question.value_kind == BOOL:
         choice = st.radio(
-            question.question,
+            label,
             options=list(_YES_NO),
             index=None,
             key=key,
+            **hidden,
         )
 
         if choice is None:
@@ -328,7 +397,7 @@ def _draw_answer_input(question) -> object:
 
     if question.value_kind == LINES:
         return st.text_area(
-            question.question,
+            label,
             height=180,
             key=key,
             placeholder=(
@@ -340,17 +409,19 @@ def _draw_answer_input(question) -> object:
             help=(
                 "One per line, and each line stays exactly as you type it."
             ),
+            **hidden,
         )
 
     if question.value_kind == MULTI:
         return st.text_input(
-            question.question,
+            label,
             key=key,
             placeholder="Python, PostgreSQL, FastAPI",
             help="Separate each one with a comma.",
+            **hidden,
         )
 
-    return st.text_input(question.question, key=key)
+    return st.text_input(label, key=key, **hidden)
 
 
 def _submit_turn(
@@ -504,13 +575,28 @@ def _section_controls(session: BuilderSession) -> None:
     Nothing in the question script asks "and then a second job?", so
     without these the interview would end after exactly one of each -
     which is a plausible-looking resume that is quietly wrong.
-    """
-    columns = st.columns(len(_REPEATABLE_CONTROLS))
 
-    for column, (section, label) in zip(columns, _REPEATABLE_CONTROLS):
-        if column.button(label, use_container_width=True):
-            _reopen_section(session, section)
-            st.rerun()
+    The four "add another" buttons are a 2x2 grid rather than a row of
+    four, because the pane is not wide enough for a row: four equal
+    columns of a 361px pane are 78px each, and a label like "Add another
+    qualification" wraps over twelve lines and draws a 275px tall button.
+    The grid gives each label a column of about 180px, which fits it on one
+    or two lines.
+
+    The two controls below the grid stay below it, in the interview pane
+    and in the same order.  They are not in the rail, and this change did
+    not move them there: the button a candidate reaches for has to be in
+    the same place between one release and the next.
+    """
+    with st.container(key=CONTROLS_KEY):
+        for start in range(0, len(_REPEATABLE_CONTROLS), _CONTROLS_PER_ROW):
+            row = _REPEATABLE_CONTROLS[start:start + _CONTROLS_PER_ROW]
+            columns = st.columns(len(row))
+
+            for column, (section, label) in zip(columns, row):
+                if column.button(label, use_container_width=True):
+                    _reopen_section(session, section)
+                    st.rerun()
 
     if st.button("Change my answer about work experience"):
         _reopen_experience_gate(session)
@@ -690,11 +776,28 @@ def _draw_question(
     interviewer: Interviewer,
     upcoming: NextQuestion,
 ) -> None:
-    """Draw one question, its widget, and the submit button."""
+    """
+    Draw one question, its widget, and the submit button.
+
+    The panel shows the question once.  It used to show it three times:
+    the field name as an ``st.subheader``, the wording the assistant
+    produced, and the widget's own label beneath it - with the field name
+    at 28px the largest text on the screen and the actual question as
+    16px body copy underneath it.  Now the wording is the only prominent
+    question, and the widget keeps the real question as its label for the
+    accessibility tree without drawing it (``label_visibility``).  The
+    eyebrow and the wording are drawn inside keyed containers so the
+    stylesheet has a handle for the hierarchy that does not depend on the
+    shape of the markdown.
+
+    The field name is not drawn at all now.  It was never information the
+    candidate did not already have - it is a restatement of the field path
+    - and the question itself is the better heading for the panel.
+    """
     question = upcoming.question
 
-    st.markdown(f"*{question.section.replace('_', ' ').title()}*")
-    st.subheader(question.field_path.split(".")[-1].replace("_", " ").title())
+    with st.container(key=EYEBROW_KEY):
+        st.markdown(f"*{question.section.replace('_', ' ').title()}*")
 
     if question.field_path == _EXPERIENCE_GATE and session.profile.experiences:
         st.info(
@@ -705,7 +808,8 @@ def _draw_question(
 
     result = _wording(interviewer, question, session)
 
-    st.markdown(f"**{result.text}**")
+    with st.container(key=QUESTION_KEY):
+        st.markdown(f"**{result.text}**")
 
     if not result.used_ai:
         st.caption(
@@ -716,8 +820,14 @@ def _draw_question(
     with st.form(f"builder_form::{_answer_key(question.field_path)}"):
         answer = _draw_answer_input(question)
 
+        # The "Required" mark.  It is drawn inside the form, between the
+        # input and the submit, rather than up with the question: a keyed
+        # container opened *before* the form makes the test harness retain
+        # the previous question's submit button, and the mark reads as
+        # well next to the answer box as it does under the wording.
         if question.required:
-            st.caption("Required.")
+            with st.container(key=REQUIRED_KEY):
+                st.caption("Required")
 
         submitted = st.form_submit_button("Answer", type="primary")
 

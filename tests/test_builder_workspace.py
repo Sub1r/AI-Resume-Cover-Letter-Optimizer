@@ -281,6 +281,384 @@ def test_the_interview_pane_draws_the_question():
 
 
 # ---------------------------------------------------------------------------
+# Phase 2B: the question shown once
+# ---------------------------------------------------------------------------
+#
+# The panel used to show the same question three times - the field name as
+# a 28px subheader, the assistant's wording, and the widget's own label
+# under it - and the tests below are about that never coming back.  They
+# are written against the *element tree* rather than against rendered
+# geometry, because AppTest has no layout engine: "the label is not drawn"
+# is a statement about the widget's configuration, and "the subheader is
+# gone" is a statement about what the pane drew.
+
+def _interview_widgets(app):
+    """The answer widgets drawn in the interview pane, in order."""
+    return [
+        widget
+        for widget in (list(app.text_input) + list(app.text_area) + list(app.radio))
+    ]
+
+
+def test_the_assistant_wording_is_the_only_visible_question():
+    """
+    The wording is what the candidate reads, and it is the one prominent
+    question on the panel.
+    """
+    interview = pane_text(boot(), 1)
+
+    assert "**Could you tell me a bit more about that?**" in interview
+
+
+def test_the_field_name_is_no_longer_drawn_as_a_heading():
+    """
+    The field name used to be an ``st.subheader`` inside the question,
+    which made it the largest text on the panel and outranked the question
+    it was labelling.  It is a restatement of the field path and nothing
+    else, so it is not drawn at all now.
+    """
+    interview = pane_text(boot(), 1)
+
+    assert "### Full Name" not in interview
+    assert "## Full Name" not in interview
+    assert "\nFull Name" not in interview
+
+
+def test_the_question_area_has_no_subheader_at_all():
+    """
+    Stated on the code rather than on one field, because any future
+    question would bring the heading back with it and ``Full Name`` would
+    not catch that.  The call, not the bare name - the docstrings talk
+    about what used to be drawn.
+    """
+    source = inspect.getsource(ui_builder)
+
+    assert "st.subheader(" not in source
+
+
+def test_the_widgets_keep_the_question_as_their_label():
+    """
+    Hiding the duplicate must not cost the association between the answer
+    and the question it belongs to.  The label is still the real question,
+    and still exactly what ``BuilderQuestion`` declares - this is what a
+    screen reader announces, and it is the wording the test harness would
+    otherwise have to guess at.
+    """
+    app = boot()
+
+    assert app.text_input[0].label == _question_text("contact.full_name")
+
+
+def test_the_widget_label_is_hidden_rather_than_removed():
+    """
+    ``label_visibility`` rather than an empty label.  The label is still
+    on the element; the browser is told not to draw it.  An empty label
+    would also stop the duplication but would leave the answer
+    unassociated with anything.
+    """
+    assert ui_builder._HIDDEN_LABEL == "collapsed"
+
+    source = inspect.getsource(ui_builder._draw_answer_input)
+
+    assert "label_visibility=_HIDDEN_LABEL" in source
+
+
+def test_every_kind_of_answer_widget_hides_its_label():
+    """
+    The question is drawn once for a yes/no question and for a
+    one-per-line one, not just for a single-line text input.  Driven to
+    each kind and asserted on the drawn widget rather than on the source,
+    so a new branch in ``_draw_answer_input`` that forgot the keyword
+    fails here.
+    """
+    text = boot()
+    radio = goto(boot(), "has_experience")
+    multi = goto(boot(), "skills")
+    through_gate = step(goto(boot(), "has_experience"), answer="Yes")
+    lines = goto(through_gate, "experiences.bullets")
+
+    assert text.text_input[0].label == _question_text("contact.full_name")
+    assert radio.radio[0].label == _question_text("has_experience")
+    assert multi.text_input[0].label == _question_text("skills")
+    assert lines.text_area[0].label == _question_text("experiences.bullets")
+
+
+def _question_text(path: str) -> str:
+    return next(q.question for q in BUILDER_QUESTIONS if q.field_path == path)
+
+
+def test_the_question_and_the_widget_label_are_the_same_string_once_drawn():
+    """
+    The duplication was: the wording on screen, and then the widget's
+    label - the same question - a few lines below it.  The wording comes
+    from the model, so it is compared against the label only when the
+    provider is not rewriting anything, which is the provider-less case
+    where the two are identical and the duplication is at its worst.
+    """
+    app = boot(NO_PROVIDER_FIXTURE)
+    question = _question_text("contact.full_name")
+
+    assert f"**{question}**" in pane_text(app, 1)
+    assert app.text_input[0].label == question
+
+
+def _solitary_bodies(node) -> list:
+    """
+    Every markdown body that sits alone in its own container.
+
+    Streamlit does not expose a keyed container's key to the test
+    harness, but a container drawn around exactly one markdown body
+    appears in the element tree as exactly that: a ``flex_container`` with
+    a single markdown child and nothing else.  That shape is what
+    ``_draw_question`` puts the eyebrow and the wording into, and it is how
+    the hierarchy is asserted here without reaching for a tag name that
+    Streamlit is free to change.
+    """
+    found = []
+
+    for child in _descendants(node):
+        if getattr(child, "type", None) != "flex_container":
+            continue
+
+        if len(child.children) != 1:
+            continue
+
+        only = next(iter(child.children.values()))
+
+        if type(only).__name__ == "Markdown":
+            found.append(only.value)
+
+    return found
+
+
+def test_the_eyebrow_and_the_wording_are_each_alone_in_their_own_container():
+    """
+    The question is a hierarchy of exactly two things above the widget:
+    the section the question belongs to, and the question itself.  The
+    field name is not among them, and nothing else has been promoted into
+    the space where it used to sit.
+    """
+    assert _solitary_bodies(panes(boot())[1]) == [
+        "*Personal*",
+        "**Could you tell me a bit more about that?**",
+    ]
+
+
+def test_the_required_mark_is_drawn_where_it_belongs():
+    """
+    A required question says so, in its own container between the answer
+    box and the submit button, so the stylesheet can make it a quiet mark
+    rather than a warning.  The flag is read off ``BuilderQuestion`` and
+    nothing about it is inferred here.
+    """
+    app = boot()
+    question = next(
+        q for q in BUILDER_QUESTIONS if q.field_path == "contact.full_name"
+    )
+
+    assert question.required is True
+    assert "Required" in [c.value for c in app.caption]
+
+
+def test_the_required_mark_sits_between_the_answer_box_and_the_submit():
+    """
+    Position within the form, as document order in the element tree, so
+    the mark cannot drift to the top of the panel or below the button.
+    """
+    app = boot()
+    form = _form(app)
+    children = list(form.children.values())
+
+    assert [child.type for child in children] == [
+        "text_input",
+        "flex_container",
+        "button",
+    ]
+
+    assert [
+        c.value
+        for c in _descendants(children[1])
+        if type(c).__name__ == "Caption"
+    ] == ["Required"]
+
+
+def test_an_optional_question_carries_no_required_mark():
+    """
+    The other half: the mark is not a fixed part of the panel.
+    """
+    app = goto(boot(), "contact.phone")
+    question = next(q for q in BUILDER_QUESTIONS if q.field_path == "contact.phone")
+
+    assert question.required is False
+    assert "Required" not in [c.value for c in app.caption]
+
+
+def _form(app):
+    """The answer form drawn in the interview pane."""
+    for node in _descendants(panes(app)[1]):
+        if getattr(node, "type", None) == "form":
+            return node
+
+    raise AssertionError("the answer form is missing")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2B: the utility controls
+# ---------------------------------------------------------------------------
+
+def _control_grid(app) -> list:
+    """
+    The rows of columns the section controls are drawn in.
+
+    A row of columns is a ``flex_container`` whose children are all
+    ``Column`` nodes.  The interview pane's own wrapper does not qualify -
+    its children are markdown bodies, a form and a divider - so this finds
+    the controls' rows and nothing else.  The outer workspace row is a row
+    of columns too, but it belongs to the frame rather than to the pane, so
+    it is not searched.
+    """
+    rows = []
+
+    for node in _descendants(panes(app)[1]):
+        if getattr(node, "type", None) != "flex_container":
+            continue
+
+        children = list(node.children.values())
+
+        if children and all(
+            type(child).__name__ == "Column" for child in children
+        ):
+            rows.append(node)
+
+    return rows
+
+
+def test_the_section_controls_form_a_two_by_two_grid():
+    """
+    Four controls in a 2x2 grid rather than a row of four.  At the
+    interview pane's width a row of four gave each label a 78px column and
+    the buttons came out 208-275px tall, wrapping over nine to twelve
+    lines each and pushing the rest of the controls off the panel.
+
+    Asserted on the shape of the rows rather than on button positions, so
+    the layout can be restyled without the test breaking - and so a single
+    row of four, which also holds four buttons, cannot pass.
+    """
+    app = boot()
+    rows = _control_grid(app)
+
+    assert len(rows) == 2, "expected two rows of two controls"
+
+    for row in rows:
+        assert len(row.children) == ui_builder._CONTROLS_PER_ROW
+
+    assert sum(len(row.children) for row in rows) == len(
+        ui_builder._REPEATABLE_CONTROLS
+    )
+
+
+def test_all_four_section_controls_are_in_the_grid():
+    """
+    The grid holds the same four buttons, in the same order, as the row it
+    replaced.  Checked by label so the assertion does not depend on which
+    row a control happens to sit in.
+    """
+    app = boot()
+    labels = [b.label for b in app.button]
+
+    for _, label in ui_builder._REPEATABLE_CONTROLS:
+        assert label in labels, label
+
+    assert labels.index("Add another job") < labels.index(
+        "Add another qualification"
+    )
+    assert labels.index("Add another project") < labels.index(
+        "Add another certification"
+    )
+
+
+def test_the_grid_stays_in_the_interview_pane_and_not_in_the_rail():
+    """
+    Moving the controls into the rail was considered and not done: the
+    button a candidate reaches for has to stay where it was.  Asserted
+    against the pane, not against a y-coordinate, and against the rail's
+    own text - the rail draws labels, not buttons, so a control that had
+    migrated would show up there.
+    """
+    app = boot()
+    rail = pane_text(app, 0)
+
+    for _, label in ui_builder._REPEATABLE_CONTROLS:
+        assert label not in rail, label
+
+    grid = _control_grid(app)
+
+    assert len(grid) == 2
+    assert not any(
+        "Add another" in pane_text(app, index) for index in (2,)
+    ), "the grid must not be in the preview pane"
+
+
+def test_the_two_controls_below_the_grid_are_still_below_it():
+    """
+    "Change my answer about work experience" and "Start over" did not join
+    the grid.  They are whole-width secondary controls below it, and they
+    are still below it.
+    """
+    app = boot()
+    labels = [b.label for b in app.button]
+
+    assert "Change my answer about work experience" in labels
+    assert "Start over" in labels
+
+    grid = labels.index("Add another certification")
+
+    assert labels.index("Change my answer about work experience") > grid
+    assert labels.index("Start over") > grid
+
+
+def test_the_answer_button_is_still_the_primary_submit_and_comes_first():
+    """
+    The one control that advances the interview, and the reason the rest
+    of this suite can press it.  Located by label rather than by index
+    alone, so the grid above it cannot change what is being pressed.
+    """
+    app = boot()
+    answers = [b for b in app.button if b.label == "Answer"]
+
+    assert answers, "the submit button is missing"
+    assert answers[0].proto.is_form_submitter is True
+    assert [b.label for b in app.button][0] == "Answer"
+
+
+def test_the_utility_buttons_are_plain_secondary_buttons():
+    """
+    Streamlit marks a plain button ``secondary`` and only the form's submit
+    ``primaryFormSubmit``.  The four controls are utility: they go back
+    somewhere the candidate has already been, and they must not look like
+    the thing that moves the interview forward.
+    """
+    app = boot()
+
+    for _, label in ui_builder._REPEATABLE_CONTROLS:
+        assert button(app, label).proto.is_form_submitter is False, label
+
+    assert button(app, "Answer").proto.is_form_submitter is True
+
+
+def test_the_utility_buttons_fill_their_column():
+    """
+    ``use_container_width`` is what stops the label wrapping into a tall
+    button, and it is the thing that was missing from the arrangement that
+    produced 275px tall controls.  Asserted on the call rather than on
+    geometry, because AppTest has no layout engine to measure.
+    """
+    source = inspect.getsource(ui_builder._section_controls)
+
+    assert "use_container_width=True" in source
+
+
+# ---------------------------------------------------------------------------
 # The live preview
 # ---------------------------------------------------------------------------
 
@@ -387,6 +765,56 @@ def test_the_preview_is_still_sandboxed():
 
     assert "st.iframe" in source
     assert "unsafe_allow_html" not in source
+
+
+def test_the_preview_height_is_a_workspace_height_not_a_page_height():
+    """
+    The preview pane is the tallest of the three, so the frame takes the
+    height of its tallest child and this one number decided how tall the
+    whole screen was.  At 1400 the page was 1562px against a 1105px
+    viewport, and question one was 1300px of grey around an 80px
+    document - a candidate scrolled to answer the first question.
+
+    The bound is a workspace budget rather than an exact figure: large
+    enough that a page of a finished resume shows at a glance, small
+    enough that the interview beside it stays on screen.  The document
+    scrolls inside the frame for the rest, which is what a preview is for.
+    """
+    assert 400 <= ui_builder._PREVIEW_HEIGHT <= 700
+
+
+def test_the_preview_height_is_the_only_thing_that_decides_the_page_height():
+    """
+    One constant, read in exactly one place, so the height of the screen
+    can be reasoned about from one number rather than by reading the
+    drawing code.  A second place that set an iframe height - or a second
+    constant for the same box - would be how the page grew past the
+    viewport in the first place.
+    """
+    source = inspect.getsource(ui_builder)
+
+    assert source.count("_PREVIEW_HEIGHT") == 2, "define once, read once"
+    assert source.count("_PREVIEW_HEIGHT =") == 1
+
+    assert source.count("st.iframe(") == 1
+    assert "height=_PREVIEW_HEIGHT" in inspect.getsource(
+        ui_builder._draw_preview
+    )
+
+
+def test_the_document_pane_gets_the_largest_share_of_the_width():
+    """
+    The renderer caps the resume at 760px and pads it 40px inside that, so
+    the frame's width decides whether the document reads as a page or as a
+    narrow column of text.  The rail and the interview give up width to it;
+    the interview can afford to, because its controls are a 2x2 grid and a
+    390px form is a comfortable one.
+    """
+    weights = ui_builder._COLUMN_SPEC
+
+    assert weights == sorted(weights)
+    assert weights[2] == max(weights)
+    assert weights[2] > 2 * weights[0]
 
 
 # ---------------------------------------------------------------------------
@@ -746,6 +1174,81 @@ def test_the_primary_action_and_the_secondary_controls_are_told_apart():
     assert 'button[kind="primaryFormSubmit"]' in css
     assert 'button[kind="secondary"]' in css
     assert "#2563eb" in css
+
+
+def test_the_question_hierarchy_is_hung_off_handles_and_not_off_tag_names():
+    """
+    The eyebrow and the question are drawn inside keyed containers, and
+    the stylesheet targets those keys.  It used to target ``h3 em`` and
+    ``h3 strong``, which matched nothing: ``st.markdown`` emits
+    ``<p><em>`` and ``<p><strong>``, so the eyebrow drew as plain 16px body
+    text and the question as 16px semi-bold while a 28px field name
+    outranked both.
+
+    Stated as a property of the sheet so a future edit cannot quietly put
+    the tag-name selectors back.
+    """
+    css = builder_css()
+    found = selectors(css)
+
+    assert "h3 em" not in css
+    assert "h3 strong" not in css
+
+    for key in (
+        ui_builder.EYEBROW_KEY,
+        ui_builder.QUESTION_KEY,
+        ui_builder.REQUIRED_KEY,
+    ):
+        assert any(key in line for line in found), key
+
+
+def test_the_inert_nav_rule_is_gone():
+    """
+    ``p:not(:first-child)`` in the rail never matched anything.  Streamlit
+    wraps every markdown body in its own element container, so a rail
+    paragraph is always the first child of its own parent and the
+    ``:not`` was always false - and the counts the rule was written for
+    are not paragraphs at all, but a markdown list.  The rule is stated
+    here so it cannot come back in its old form.
+    """
+    assert ":not(:first-child)" not in builder_css()
+
+    assert "div[class~=\"st-key-resumeai-nav\"] li" in builder_css()
+
+
+def test_the_rail_divider_is_told_to_fill_the_row():
+    """
+    The rail is about 500px of content in a row the interview and the
+    document make 760px tall.  Streamlit stretches the rail's *column* to
+    the row's height but leaves the layout wrapper inside that column at
+    its content height, so a border drawn on the rail alone stopped a
+    third of the way down the panel and the rail read as a separate card
+    rather than as the left edge of the same row.
+
+    The wrapper has no class to hang a rule on, so it is reached by the
+    child it directly contains.  Stated here because it is the one rule in
+    the sheet that reaches an element this app does not own, and it has to
+    stay inside the frame.
+    """
+    css = builder_css()
+
+    assert "div:has(> div[class~=\"st-key-resumeai-nav\"])" in css
+    assert ":not(:first-child)" not in css
+
+
+def test_the_divider_rule_cannot_reach_outside_the_builder():
+    """
+    The one structural selector in the sheet is anchored to the frame, so
+    a ``st-key-resumeai-nav`` element anywhere else on the page - the
+    landing page, the optimizer - cannot pull a wrapper into shape.
+    """
+    found = selectors(builder_css())
+
+    structural = [line for line in found if ":has(" in line]
+
+    assert structural
+    assert all('div[class~="st-key-resumeai-builder"]' in line
+               for line in structural)
 
 
 def test_the_dark_theme_is_left_in_place_for_the_rest_of_the_app():

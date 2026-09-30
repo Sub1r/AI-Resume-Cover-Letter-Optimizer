@@ -247,12 +247,65 @@ def apply_builder_styles():
             margin-top: 0.5rem;
         }
 
+        /* -- Light text inside the panes -------------------------------- */
+
+        /* The dark theme sets the page text colour on .stApp, so every
+           element this workspace draws inherits it and would otherwise
+           come out dark-on-light.  It is restated once here rather than on
+           each rule below.
+
+           This block comes *first* among the text rules, and that is load
+           bearing.  ``div[class~="st-key-resumeai-builder"] p`` and
+           ``div[class~="st-key-resumeai-interview"] p`` have identical
+           specificity, so whichever is written later is the one that
+           applies - and while this block sat at the end of the sheet it
+           silently beat every pane rule, which is why the interview's
+           muted ``#64748b`` and the "Required" mark both measured as
+           ``#334155``.  As the base layer it now does the job it is
+           named for: a default the panes override, rather than a ceiling
+           they cannot. */
+
+        div[class~="st-key-resumeai-builder"] p,
+        div[class~="st-key-resumeai-builder"] li,
+        div[class~="st-key-resumeai-builder"] label {
+            color: #334155;
+        }
+
+        div[class~="st-key-resumeai-builder"] strong {
+            color: #0f172a;
+        }
+
         /* -- The rail --------------------------------------------------- */
 
         div[class~="st-key-resumeai-nav"] {
             background: transparent;
             border-right: 1px solid rgba(15, 23, 42, 0.08);
             padding-right: 1rem;
+        }
+
+        /* The divider between the rail and the interview, drawn on the
+           wrapper that holds the rail rather than on the rail itself.
+
+           The rail is about 500px of content in a row the interview and
+           the document make 760px tall.  Streamlit stretches the rail's
+           *column* to the row's height, but leaves the layout wrapper
+           inside that column at its content height - so a border drawn on
+           the rail stopped a third of the way down the panel and the rail
+           read as a separate card rather than as the left edge of the
+           same row.
+
+           The wrapper is the one element that directly contains the rail,
+           which is what ``:has(> ...)`` selects: there is no class on it
+           to hang a rule on, and it is a Streamlit internal rather than a
+           handle this app owns.  ``flex: 1 0 auto`` grows it into the
+           stretched column, and the border on the rail then runs the full
+           height of the row.
+
+           The wrapper is matched by its child rather than by a class, so
+           it stays inside the builder frame: nothing outside this screen
+           contains a ``st-key-resumeai-nav`` element. */
+        div[class~="st-key-resumeai-builder"] div:has(> div[class~="st-key-resumeai-nav"]) {
+            flex: 1 0 auto;
         }
 
         /* Streamlit wraps each markdown body in its own p; the rail wants
@@ -294,18 +347,33 @@ def apply_builder_styles():
             color: #1d4ed8;
         }
 
-        /* The recorded-so-far counts sit under the progress bar, so they
-           read as the same block of status rather than as content.  The
-           nav links and the progress label are excluded by scoping to the
-           counts' own paragraph markup. */
-        div[class~="st-key-resumeai-nav"] p:not(:first-child) {
+        /* The recorded-so-far counts, under the progress bar, so they read as
+           the same block of status rather than as content.
+
+           This used to be ``p:not(:first-child)``, which never matched:
+           Streamlit wraps every markdown body in its own element container,
+           so a rail paragraph is *always* the first child of its own parent
+           and ``:not(:first-child)`` was always false.  The counts are not
+           paragraphs at all - ``_draw_summary`` writes a markdown list, so
+           they arrive as ``li`` - and the progress label is not text the
+           stylesheet can reach as a paragraph either.  Targeting the list is
+           what the rule was reaching for. */
+        div[class~="st-key-resumeai-nav"] ul {
+            margin: 0.55rem 0 0 0;
+            padding-left: 0.95rem;
+        }
+
+        div[class~="st-key-resumeai-nav"] li {
             font-size: 0.82rem;
             color: #64748b;
+            line-height: 1.6;
         }
 
         /* The progress bar: thin, blue, and quiet. */
         div[class~="st-key-resumeai-nav"] .stProgress {
             margin: 0.9rem 0 0.2rem 0;
+            font-size: 0.82rem;
+            color: #64748b;
         }
 
         div[class~="st-key-resumeai-nav"] .stProgress [role="progressbar"] > div > div {
@@ -334,21 +402,53 @@ def apply_builder_styles():
             color: #64748b;
         }
 
-        /* The section eyebrow the question opens with. */
-        div[class~="st-key-resumeai-interview"] h3 em {
+        /* The section eyebrow the question opens with, and the question
+           itself.  Both are hung off keyed containers rather than off a
+           tag name.
+
+           They used to be ``h3 em`` and ``h3 strong``, and matched nothing:
+           ``st.markdown`` emits ``<p><em>`` and ``<p><strong>``, so neither
+           the eyebrow nor the question picked up its styling and both drew
+           as ordinary 16px body text.  A keyed container is the same
+           handle the panes and the nav labels already use, and it cannot
+           drift when the markdown changes shape. */
+
+        /* The eyebrow: small, blue, uppercase - a label, not a heading. */
+        div[class~="st-key-resumeai-eyebrow"] p {
+            margin: 0 0 0.35rem 0;
+        }
+
+        div[class~="st-key-resumeai-eyebrow"] em {
             color: #2563eb;
-            font-size: 0.78rem;
+            font-size: 0.72rem;
             font-style: normal;
             font-weight: 700;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.09em;
             text-transform: uppercase;
         }
 
-        /* The question itself. */
-        div[class~="st-key-resumeai-interview"] h3 strong {
+        /* The question, which is the one prominent thing on the panel. */
+        div[class~="st-key-resumeai-question"] p {
+            margin: 0 0 0.2rem 0;
+        }
+
+        div[class~="st-key-resumeai-question"] strong {
             color: #0f172a;
+            font-size: 1.22rem;
             font-weight: 700;
             line-height: 1.35;
+            letter-spacing: -0.01em;
+        }
+
+        /* "Required", sitting with the question rather than under the input
+           it belongs to.  A quiet mark, not a warning. */
+        div[class~="st-key-resumeai-required"] p {
+            margin: 0;
+            color: #94a3b8;
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
         }
 
         /* The answer box, and the yes/no control. */
@@ -397,8 +497,15 @@ def apply_builder_styles():
             color: #475569 !important;
             border: 1px solid rgba(15, 23, 42, 0.12) !important;
             border-radius: 10px !important;
-            font-size: 0.84rem !important;
+            font-size: 0.8rem !important;
             font-weight: 600 !important;
+            line-height: 1.25 !important;
+
+            /* Streamlit's default vertical padding puts a one-line
+               secondary control at 52px, which for a 2x2 grid is four tall
+               controls pushing the rest of the panel down for no reason.
+               These are utility buttons; they stay clickable at 42px. */
+            padding: 0.45rem 0.5rem !important;
             box-shadow: none !important;
         }
 
@@ -424,7 +531,14 @@ def apply_builder_styles():
             background: #ffffff;
             border: 1px solid rgba(15, 23, 42, 0.08);
             border-radius: 16px;
-            padding: 1.25rem 1.25rem 1.25rem 1.25rem;
+
+            /* Tighter on the sides than the other panes, and deliberately
+               so.  Every pixel of horizontal padding here comes straight
+               off the document: the renderer caps the resume at 760px and
+               pads it 40px inside that, so the frame's width is what
+               decides whether the resume reads as a page or as a narrow
+               column of text.  The vertical padding is unchanged. */
+            padding: 1.25rem 0.75rem 1.25rem 0.75rem;
             box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
         }
 
@@ -452,21 +566,6 @@ def apply_builder_styles():
             border-radius: 10px !important;
             font-weight: 600 !important;
             box-shadow: none !important;
-        }
-
-        /* -- Light text inside the panes -------------------------------- */
-
-        /* The dark theme sets the page text colour on .stApp; every
-           element this workspace draws inherits it, so it is restated
-           once here rather than on each rule above. */
-        div[class~="st-key-resumeai-builder"] p,
-        div[class~="st-key-resumeai-builder"] li,
-        div[class~="st-key-resumeai-builder"] label {
-            color: #334155;
-        }
-
-        div[class~="st-key-resumeai-builder"] strong {
-            color: #0f172a;
         }
         </style>
         """,
