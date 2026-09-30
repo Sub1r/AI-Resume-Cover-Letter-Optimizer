@@ -21,16 +21,19 @@ from file_handler import extract_text_from_file
 from response_parser import parse_ai_response
 from ui_components import display_analysis_dashboard, visible_ai_sections
 from ui_builder import render_builder
+from ui_landing import render_home
 from styles import apply_custom_styles
 from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_styles import RewriteStyle
 
-# The two things this app can do.  They share an AI provider and nothing
-# else, so they are named once here and the sidebar switch is the only
-# place that decides which one runs.
-MODE_ANALYZE = "Analyze a resume"
+# The three things the app can be.  The landing page is the front door
+# and the only one that is not a workspace; the other two are the work
+# itself.  Home is listed first because it is where a session starts,
+# not because it is the busiest screen.
+MODE_HOME = "Home"
 MODE_BUILD = "Build a resume"
+MODE_ANALYZE = "Analyze a resume"
 
 
 # ---------------------------------------------------------------------------
@@ -152,22 +155,69 @@ st.set_page_config(
     page_icon="📄",
     layout="wide"
 )
-apply_custom_styles()
 
+
+# ---------------------------------------------------------------------------
+# Where the session is
+# ---------------------------------------------------------------------------
+#
+# The mode lives in st.session_state and nothing else decides it.  A
+# session with no mode is on the landing page, which is what makes the
+# front page the default rather than something the script has to opt out
+# of.
+#
+# The landing page draws before anything else in this file, and that
+# ordering is the point: no sidebar, no provider lookup, no
+# create_text_generator call.  Someone opening the app with no API key
+# set still sees the product, which is exactly the situation the builder
+# already learned to survive.
+
+
+def _enter(mode: str) -> None:
+    """
+    Put the session in *mode* and redraw.
+
+    Routing lives here rather than in ui_landing: the landing page draws
+    two buttons and reports which one was pressed, and only the
+    composition root knows what a mode is or what it costs to enter one.
+    """
+    st.session_state["app_mode"] = mode
+    st.rerun()
+
+
+app_mode = st.session_state.get("app_mode", MODE_HOME)
+
+if app_mode == MODE_HOME:
+    render_home(
+        on_build=lambda: _enter(MODE_BUILD),
+        on_optimize=lambda: _enter(MODE_ANALYZE),
+    )
+    st.stop()
+
+
+apply_custom_styles()
 startup_provider, provider_error = _resolve_startup_provider()
 
 with st.sidebar:
-    # Which half of the app to run.  A radio rather than tabs because the
-    # two halves are genuinely different tasks - one reads a resume you
+    # Which workspace to run.  A radio rather than tabs because the two
+    # halves are genuinely different tasks - one reads a resume you
     # already have, the other builds one - and because the builder needs
     # a session that outlives a rerun, which is exactly what
-    # session_state already holds.  Kept above everything else in the
-    # sidebar so the switch is visible without scrolling.
+    # session_state already holds.  Above everything else in the sidebar
+    # so the switch is visible without scrolling.
     #
-    # The builder is listed first, and that is the default: someone
-    # opening the app has no resume in hand, and building one is the
-    # longer and more useful of the two jobs.  The optimizer is one click
-    # away for anyone who arrives with a resume and a job description.
+    # The builder is listed first, and is the default here, because
+    # someone already in a workspace has come to do something and the
+    # builder is the longer and more useful of the two jobs.  The landing
+    # page is what a session starts on; this switch only chooses between
+    # the two workspaces.
+    #
+    # Set before the radio so that assigning the widget's own key is
+    # legal: Streamlit refuses a write to a widget key once that widget
+    # has been drawn in this run.
+    if st.button("Back to home", use_container_width=True):
+        _enter(MODE_HOME)
+
     app_mode = st.radio(
         "Mode",
         options=[MODE_BUILD, MODE_ANALYZE],
@@ -252,7 +302,7 @@ text_generator, generator_error = _build_generator(ai_provider, selected_model)
 
 # The builder owns the rest of the page when it is selected.  st.stop()
 # rather than an if/else around 250 lines, so the analysis screen keeps
-# reading as one straight script and the two halves stay independent -
+# reading as one straight script and the two workspaces stay independent -
 # the builder cannot reach an ATS result and the analyzer cannot reach a
 # profile.
 #

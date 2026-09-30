@@ -30,6 +30,8 @@ from streamlit.testing.v1 import AppTest
 
 import ui_builder
 from ats.builder.questions import BUILDER_QUESTIONS
+from ui_landing import BUILD_CTA, OPTIMIZE_CTA
+from ui_test_helpers import button, shown
 
 FIXTURE = pathlib.Path(__file__).parent / "builder_ui_fixture.py"
 BROKEN_FIXTURE = (
@@ -98,23 +100,8 @@ def warnings(app):
     return [w.value for w in app.warning]
 
 
-def shown(app):
-    """Everything the page drew as markdown, joined."""
-    return "\n".join(m.value for m in app.markdown)
-
-
 def downloads(app):
     return app.get("download_button")
-
-
-def button(app, label):
-    for widget in app.button:
-        if widget.label == label:
-            return widget
-
-    raise AssertionError(
-        f"no button {label!r}; page has {[b.label for b in app.button]}"
-    )
 
 
 def step(app, answer=None, overrides=None):
@@ -482,6 +469,10 @@ def test_an_interviewer_with_no_generator_never_raises():
 # ---------------------------------------------------------------------------
 # app.py wiring
 # ---------------------------------------------------------------------------
+#
+# app.py opens on the landing page now, so every one of these has to
+# enter the builder the way a candidate does: by pressing the button.
+# The landing page itself is covered in ``test_landing_page``.
 
 def _refuse_after_the_sidebar_has_looked(monkeypatch):
     """
@@ -512,17 +503,24 @@ def _refuse_after_the_sidebar_has_looked(monkeypatch):
     )
 
 
-def test_a_fresh_app_opens_in_the_builder(monkeypatch):
-    """
-    The product default: opening the app starts the interview, with no
-    click on the mode switch first.  Asserted on the real app.py, with
-    nothing seeded into session_state, because the point is precisely
-    that there is nothing seeded.
-    """
+def open_builder(monkeypatch):
+    """The real app.py, walked in from the landing page to the builder."""
     _refuse_after_the_sidebar_has_looked(monkeypatch)
 
     app = AppTest.from_file(str(APP), default_timeout=60)
     app.run()
+    button(app, BUILD_CTA).click().run()
+
+    return app
+
+
+def test_pressing_build_opens_the_builder(monkeypatch):
+    """
+    The product's front door: landing page, one click, builder.  Asserted
+    on the real app.py with nothing seeded into session_state, because the
+    point is that the session starts on the landing page.
+    """
+    app = open_builder(monkeypatch)
 
     assert app.session_state["app_mode"] == "Build a resume"
     assert app.radio[0].options[0] == "Build a resume"
@@ -530,14 +528,11 @@ def test_a_fresh_app_opens_in_the_builder(monkeypatch):
     assert not any("Analyze Resume" in m.value for m in app.markdown)
 
 
-def test_the_builder_the_fresh_app_shows_is_usable(monkeypatch):
+def test_the_builder_the_app_shows_is_usable(monkeypatch):
     """
     The default has to be a working screen, not just the right label.
     """
-    _refuse_after_the_sidebar_has_looked(monkeypatch)
-
-    app = AppTest.from_file(str(APP), default_timeout=60)
-    app.run()
+    app = open_builder(monkeypatch)
 
     app.text_input[0].set_value("Ada Lovelace")
     app.run()
@@ -555,11 +550,7 @@ def test_app_py_runs_the_builder_even_with_no_provider(monkeypatch):
     page before the builder drew anything - even though the builder works
     without a provider and the optimizer does not.
     """
-    _refuse_after_the_sidebar_has_looked(monkeypatch)
-
-    app = AppTest.from_file(str(APP), default_timeout=60)
-    app.run()
-    app.radio[0].set_value("Build a resume").run()
+    app = open_builder(monkeypatch)
 
     assert not app.exception
     assert not any("Unsupported AI provider" in e.value for e in app.error)
@@ -573,11 +564,7 @@ def test_the_builder_the_app_shows_can_be_answered(monkeypatch):
     interview is usable, so the page has to accept an answer and record it
     with no provider in reach.
     """
-    _refuse_after_the_sidebar_has_looked(monkeypatch)
-
-    app = AppTest.from_file(str(APP), default_timeout=60)
-    app.run()
-    app.radio[0].set_value("Build a resume").run()
+    app = open_builder(monkeypatch)
 
     app.text_input[0].set_value("Ada Lovelace")
     app.run()
@@ -599,8 +586,9 @@ def test_app_py_still_refuses_to_run_the_optimizer_with_no_provider(
 
     app = AppTest.from_file(str(APP), default_timeout=60)
     app.run()
-    app.radio[0].set_value("Analyze a resume").run()
+    button(app, OPTIMIZE_CTA).click().run()
 
+    assert app.session_state["app_mode"] == "Analyze a resume"
     assert any("Unsupported AI provider" in e.value for e in app.error)
     assert not any("Build your resume" in m.value for m in app.markdown)
 
