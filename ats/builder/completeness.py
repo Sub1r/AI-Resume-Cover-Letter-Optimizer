@@ -47,6 +47,31 @@ MISSING_SKILLS = "skills"
 # differently would make the result depend on a keystroke.
 _EMPTY = ""
 
+# The fields an entry of a repeatable section must hold before that
+# section counts as finished.
+#
+# One declaration, read from two places.  ``profile_missing_fields``
+# reports these as the gaps in an entry, and ``flow`` reads the same
+# table so the interview cannot decide an entry is finished on a
+# different rule from the one the candidate is shown.  Two copies of
+# this would drift, and the drift would be invisible: the flow would
+# walk past a field the completeness check still reports missing.
+#
+# Deliberately narrower than the questions marked ``required`` in the
+# question script.  A start date, a grade, a credential ID: a candidate
+# may not have one, and insisting would strand them on a question they
+# cannot answer.
+#
+# Certifications are here on name alone.  A candidate who typed the name
+# of a credential has recorded the fact that matters; the issuer and ID
+# are details they may not have to hand.
+_REQUIRED_ENTRY_FIELDS: dict[str, tuple[str, ...]] = {
+    "experiences": ("company", "role"),
+    "education": ("institution", "degree"),
+    "projects": ("name", "description"),
+    "certifications": ("name",),
+}
+
 
 def _filled(value: object) -> bool:
     if isinstance(value, str):
@@ -54,6 +79,49 @@ def _filled(value: object) -> bool:
     if isinstance(value, (list, set, tuple, dict)):
         return len(value) > 0
     return bool(value)
+
+
+def entry_missing_fields(section: str, entry: object) -> list[str]:
+    """
+    The required fields of *section* that *entry* does not hold a value
+    for, in the order ``profile_missing_fields`` would report them.
+
+    Per entry rather than per profile, because "started" is an entry's
+    state: a section with no entries has nothing to report and nothing
+    to finish.
+    """
+    return [
+        name
+        for name in _REQUIRED_ENTRY_FIELDS[section]
+        if not _filled(getattr(entry, name))
+    ]
+
+
+def first_incomplete_entry(profile: CandidateProfile, section: str):
+    """
+    The first entry in *section* that is still missing something
+    required, or None when the section holds no unfinished entry.
+
+    This is the question ``flow`` asks when it is about to start another
+    entry: an entry that still needs an answer has to be finished
+    before a new one is worth creating.  Answered by reading the same
+    table ``profile_missing_fields`` reports from, so the interview and
+    the checklist cannot disagree about which entries are done.
+    """
+    for entry in getattr(profile, section):
+        if entry_missing_fields(section, entry):
+            return entry
+
+    return None
+
+
+def _entry_problems(profile: CandidateProfile, section: str) -> list[str]:
+    """Every entry gap in *section*, as indexed field paths."""
+    return [
+        f"{section}[{index}].{name}"
+        for index, entry in enumerate(getattr(profile, section))
+        for name in entry_missing_fields(section, entry)
+    ]
 
 
 def _experience_problems(profile: CandidateProfile) -> list[str]:
@@ -83,14 +151,7 @@ def _experience_problems(profile: CandidateProfile) -> list[str]:
     if not profile.experiences:
         return [MISSING_EXPERIENCE_ENTRY]
 
-    missing: list[str] = []
-    for index, experience in enumerate(profile.experiences):
-        if not _filled(experience.company):
-            missing.append(f"experiences[{index}].company")
-        if not _filled(experience.role):
-            missing.append(f"experiences[{index}].role")
-
-    return missing
+    return _entry_problems(profile, "experiences")
 
 
 def profile_missing_fields(profile: CandidateProfile) -> list[str]:
@@ -122,24 +183,12 @@ def profile_missing_fields(profile: CandidateProfile) -> list[str]:
     if not _filled(profile.skills):
         missing.append(MISSING_SKILLS)
 
-    for index, entry in enumerate(profile.education):
-        if not _filled(entry.institution):
-            missing.append(f"education[{index}].institution")
-        if not _filled(entry.degree):
-            missing.append(f"education[{index}].degree")
-
-    for index, entry in enumerate(profile.projects):
-        if not _filled(entry.name):
-            missing.append(f"projects[{index}].name")
-        if not _filled(entry.description):
-            missing.append(f"projects[{index}].description")
-
-    # Certifications are checked on name only.  A candidate who typed
-    # the name of a credential has recorded the fact that matters; the
-    # issuer and ID are details they may not have to hand.
-    for index, entry in enumerate(profile.certifications):
-        if not _filled(entry.name):
-            missing.append(f"certifications[{index}].name")
+    # One call per section, in the order the interview asks them.  The
+    # experience section is not here: it has already been reported above,
+    # behind the gate, and the same table read the entries it checked.
+    missing.extend(_entry_problems(profile, "education"))
+    missing.extend(_entry_problems(profile, "projects"))
+    missing.extend(_entry_problems(profile, "certifications"))
 
     return missing
 

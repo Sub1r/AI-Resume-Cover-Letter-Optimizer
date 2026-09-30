@@ -20,6 +20,17 @@ is not only tidier than creating on arrival at the section - it is what
 keeps a candidate who has no projects from being left with a blank
 project they never mentioned, which completeness would then correctly but
 uselessly report as missing forever.
+
+One rule sits on top of that, and it exists because of a deadlock.
+Declining the first question of an unstarted section is declining the
+whole section, so the question is put behind us - but an answer later in
+that same section still creates the entry, and the profile then holds an
+entry with a hole in it that nothing would ask about.  So an entry that
+exists and still needs a required answer is finished before another one
+is started, and the questions it is missing are re-opened at the moment
+it appears.  Both halves read the required fields from
+``completeness``, so the interview cannot walk past something the
+candidate is being shown as missing.
 """
 
 from __future__ import annotations
@@ -27,7 +38,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .answers import apply_answer
-from .completeness import profile_is_complete
+from .completeness import (
+    entry_missing_fields,
+    first_incomplete_entry,
+    profile_is_complete,
+)
 from .models import REPEATABLE_SECTIONS, SECTION_ADDER_NAMES, Entry
 from .questions import BUILDER_QUESTIONS, BuilderQuestion
 from .session import (
@@ -64,6 +79,77 @@ def _section_of(field_path: str) -> str:
 
 def _is_entry_question(question: BuilderQuestion) -> bool:
     return _section_of(question.field_path) in REPEATABLE_SECTIONS
+
+
+def _entry_for(
+    session: BuilderSession,
+    question: BuilderQuestion,
+) -> Entry | None:
+    """
+    The entry an answer to *question* belongs to, or None when the
+    question is not about an entry.
+
+    The entry the session is inside comes first, because that is the one
+    the candidate is filling in.  Failing that, an entry of the right
+    kind that already exists: a section can hold an entry that still
+    needs an answer while ``current_entry`` points elsewhere, and the
+    answer to that outstanding question belongs to it rather than to a
+    fresh entry nobody has asked for yet.
+    """
+    section = _section_of(question.field_path)
+    expected = REPEATABLE_SECTIONS[section]
+
+    # An entry left over from a previous section is not this section's
+    # entry, so it is passed over rather than reused.
+    if isinstance(session.current_entry, expected):
+        return session.current_entry
+
+    return first_incomplete_entry(session.profile, section)
+
+
+def _reopen_gaps(
+    session: BuilderSession,
+    section: str,
+    entry: Entry,
+) -> None:
+    """
+    Re-open the required questions of *section* that *entry* still has
+    no value for.
+
+    Called whenever the interview arrives at an entry, so the flow can
+    never walk past a field that entry needs.
+
+    The failure this prevents is a deadlock, and it is worth stating
+    plainly because ``asked`` looks like enough on its own.  A candidate
+    who declines ``certifications.name`` on an unstarted section is
+    declining the whole section, so the question is marked asked and no
+    entry is created - correct so far.  But answering ``issuer`` a
+    moment later *does* create the entry, and the profile now holds a
+    certification with no name.  ``asked`` says the name was dealt
+    with, so nothing asks it again, ``profile_missing_fields`` reports
+    ``certifications[0].name`` for ever, and the candidate is told to
+    add another certification - which creates a second entry and leaves
+    the first one nameless still.  The question had to be re-opened at
+    the moment the entry appeared.
+
+    Which questions to re-open is ``entry_missing_fields``' answer, the
+    same table completeness reports from, so the flow and the checklist
+    cannot disagree about what the entry still needs.
+    """
+    gaps = entry_missing_fields(section, entry)
+
+    if not gaps:
+        return
+
+    for question in BUILDER_QUESTIONS:
+        if not question.required:
+            continue
+
+        if _section_of(question.field_path) != section:
+            continue
+
+        if question.field_path.rsplit(".", 1)[-1] in gaps:
+            session.asked.discard(question.field_path)
 
 
 def _section_is_skipped(session: BuilderSession, question: BuilderQuestion) -> bool:
@@ -120,14 +206,7 @@ def next_question(session: BuilderSession) -> NextQuestion | None:
         entry = None
 
         if _is_entry_question(question):
-            expected = REPEATABLE_SECTIONS[_section_of(question.field_path)]
-            current = session.current_entry
-
-            # An entry left over from a previous section is not this
-            # section's entry, so it is reported as absent rather than
-            # reused.
-            if isinstance(current, expected):
-                entry = current
+            entry = _entry_for(session, question)
 
         return NextQuestion(question, entry)
 
@@ -149,6 +228,13 @@ def begin_entry(
     the first answer creates the entry, and every later answer in that
     section gets the same one back.  This is where a second job would be
     created, and nothing else in the codebase creates entries.
+
+    A section with an entry that still needs a required answer is not
+    given a new one.  Creating a second entry there would leave the
+    answer going to the entry nobody had seen while the gap stayed where
+    it was, and ``_reopen_gaps`` then re-asks it against the entry that
+    actually needs it.  Either way the flow asks for it; the difference
+    is which entry ends up holding the candidate's words.
     """
     section = _section_of(question.field_path)
     expected = REPEATABLE_SECTIONS.get(section)
@@ -161,8 +247,13 @@ def begin_entry(
     if isinstance(session.current_entry, expected):
         return session.current_entry
 
-    entry = getattr(session.profile, SECTION_ADDER_NAMES[section])()
+    entry = first_incomplete_entry(session.profile, section)
+
+    if entry is None:
+        entry = getattr(session.profile, SECTION_ADDER_NAMES[section])()
+
     session.current_entry = entry
+    _reopen_gaps(session, section, entry)
 
     return entry
 
@@ -200,6 +291,19 @@ def _stays_pending(
     questions open would mean a candidate with no projects could never
     get past the project questions.
 
+    "Started" is read off the profile rather than off
+    ``session.current_entry``, because the cursor is not the fact.  It
+    is cleared every time the interview answers a profile-level
+    question and every time a caller reopens a section, so a candidate
+    who had already given a certification an issuer, then added a job
+    elsewhere, would find ``current_entry`` empty while the
+    certification sat there with no name - and declining the name would
+    be recorded as declining a section that had in fact been started.
+    That is the deadlock: a required question marked asked with nothing
+    to ask it again and nothing on the profile that can be filled.  The
+    profile is where "started" is recorded, so the profile is what this
+    reads.
+
     This is the flow's decision, so it lives here.  ``apply_answer``
     stays a pure value application and keeps treating every empty answer
     as a skip, required or not.
@@ -211,7 +315,8 @@ def _stays_pending(
         return False
 
     return not (
-        _is_entry_question(question) and session.current_entry is None
+        _is_entry_question(question)
+        and not getattr(session.profile, _section_of(question.field_path))
     )
 
 
