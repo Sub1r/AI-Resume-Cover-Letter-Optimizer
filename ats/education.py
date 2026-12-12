@@ -75,6 +75,9 @@ def extract_education(
                 "university",
                 "college",
                 "institute",
+                "school",
+                "academy",
+                "polytechnic",
             ]
         )
 
@@ -87,6 +90,9 @@ def extract_education(
                 "arts",
                 "science",
                 "management",
+                "information technology",
+                "data science",
+                "mathematics",
             ]
         )
 
@@ -97,6 +103,13 @@ def extract_education(
                 "master",
                 "b.tech",
                 "m.tech",
+                "b.s.",
+                "b.sc",
+                "m.s.",
+                "m.sc",
+                "b.e.",
+                "m.e.",
+                "associate",
                 "mba",
                 "phd",
             ]

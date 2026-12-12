@@ -76,10 +76,10 @@ def parse_date_range(line: str) -> tuple[str, str] | None:
 
     pattern = re.compile(
         r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?"
-        r"(20\d{2})"
+        r"((?:19|20)\d{2})"
         r"\s*[-–]\s*"
         r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?"
-        r"(20\d{2}|present)",
+        r"((?:19|20)\d{2}|present)",
         re.IGNORECASE,
     )
 
@@ -178,10 +178,11 @@ def calculate_experience_years(
 ) -> int:
     """
     Calculate total years of experience
-    from structured experience entries.
+    from structured experience entries, merging overlapping year ranges.
     """
 
-    total_years = 0
+    current_year = datetime.date.today().year
+    intervals: list[tuple[int, int]] = []
 
     for experience in experiences:
 
@@ -189,13 +190,26 @@ def calculate_experience_years(
             start = int(experience.start_date)
 
             if experience.end_date.lower() == "present":
-                end = datetime.date.today().year
+                end = current_year
             else:
                 end = int(experience.end_date)
 
-            total_years += max(end - start, 0)
+            if end > start:
+                intervals.append((start, end))
 
         except ValueError:
             continue
 
-    return total_years
+    if not intervals:
+        return 0
+
+    intervals.sort()
+    merged: list[list[int]] = [[intervals[0][0], intervals[0][1]]]
+
+    for start, end in intervals[1:]:
+        if start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+
+    return sum(end - start for start, end in merged)

@@ -72,13 +72,21 @@ def parse_resume(resume_text: str) -> Resume:
 
         if current_section == "skills":
 
-            items = extract_items_from_line(line)
+            # Try explicit inline categories first ("Languages: Python, Java")
+            # so the category label is not glued onto the first skill.
+            categorized = extract_skill_categories(line)
+
+            if categorized:
+                items = {
+                    skill
+                    for skills in categorized.values()
+                    for skill in skills
+                }
+            else:
+                items = extract_items_from_line(line)
 
             # Always maintain the flat skill set
             resume.skills.update(items)
-
-            # Try explicit categories first
-            categorized = extract_skill_categories(line)
 
             # If the resume doesn't provide canonical categories,
             # infer them from the skills themselves.
@@ -108,7 +116,7 @@ def parse_resume(resume_text: str) -> Resume:
                         set(),
                     ).update(skills)
 
-                resume.sections.setdefault(current_section or "raw", "")
-                resume.sections[current_section or "raw"] += line + "\n"
+        resume.sections.setdefault(current_section or "raw", "")
+        resume.sections[current_section or "raw"] += line + "\n"
                 
     return resume

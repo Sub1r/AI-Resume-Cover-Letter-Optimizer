@@ -1,6 +1,7 @@
 from ats.models import Project
-
+from ats.parser_constants import RESUME_SECTION_HEADERS
 from ats.parser_helpers import (
+    detect_section_header,
     extract_items_from_line,
 )
 
@@ -105,12 +106,20 @@ def extract_projects(resume_text: str) -> list[Project]:
 
     for line in lines:
 
-        if line.lower() == "projects":
+        section = detect_section_header(line, RESUME_SECTION_HEADERS)
+
+        if section == "projects":
+            if in_projects:
+                save_current_project()
             in_projects = True
             continue
 
         if not in_projects:
             continue
+
+        if section:
+            save_current_project()
+            break
 
 
         technologies = extract_project_technologies(line)

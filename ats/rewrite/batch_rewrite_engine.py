@@ -1,3 +1,5 @@
+import logging
+
 from ats.improvement.improvement_models import (
     Improvement,
     ImprovementReport,
@@ -21,6 +23,9 @@ from .rewrite_models import (
     RewriteRequest,
 )
 from .rewrite_styles import RewriteStyle
+
+
+logger = logging.getLogger(__name__)
 
 
 # Phrases that mark a recommendation as conditional or qualifying.
@@ -105,24 +110,11 @@ class BatchRewriteEngine:
             ],
         )
 
-        print("=" * 80)
-        print("CATEGORY:", category)
-
-        for item in request.items:
-            print(f"""
-        ID: {item.id}
-
-        TITLE:
-        {item.title}
-
-        ISSUE:
-        {item.issue}
-
-        RECOMMENDATION:
-        {item.recommendation}
-        """)
-
-        print("=" * 80)
+        logger.debug(
+            "Batch-rewriting category %s (%d items)",
+            category,
+            len(request.items),
+        )
 
         prompt = build_batch_rewrite_prompt(request)
 
@@ -137,9 +129,11 @@ class BatchRewriteEngine:
             rewrite_request,
         )
 
-        print("=" * 80)
-        print(result.rewritten_text)
-        print("=" * 80)
+        logger.debug(
+            "Batch rewrite for category %s finished (success=%s)",
+            category,
+            result.success,
+        )
 
         if (
             not result.success

@@ -5,6 +5,27 @@ from ats.improvement.improvement_models import Improvement, ImprovementReport
 from report_generator import generate_pdf_report
 
 
+_SCORE_WEIGHT_MAX = {
+    "skills": 45,
+    "experience": 20,
+    "projects": 10,
+    "soft_skills": 10,
+    "education": 5,
+    "certifications": 5,
+    "formatting": 5,
+}
+
+_SCORE_LABELS = {
+    "skills": "Technical Skills",
+    "experience": "Experience",
+    "projects": "Projects",
+    "soft_skills": "Soft Skills",
+    "education": "Education",
+    "certifications": "Certifications",
+    "formatting": "Formatting",
+}
+
+
 IMPROVEMENT_CATEGORY_ORDER = (
     "Skills",
     "Projects",
@@ -365,6 +386,22 @@ def build_report_content(
     return "\n".join(parts).strip()
 
 
+def display_score_breakdown(section_scores):
+    """Display per-dimension ATS score breakdown."""
+    if not section_scores:
+        return
+
+    with st.expander("📊 ATS Score Breakdown", expanded=False):
+        for key, max_points in _SCORE_WEIGHT_MAX.items():
+            if key not in section_scores:
+                continue
+            earned = section_scores[key]
+            label = _SCORE_LABELS.get(key, key.replace("_", " ").title())
+            ratio = max(0.0, min(earned / max_points, 1.0)) if max_points else 0.0
+            st.write(f"**{label}:** {earned}/{max_points}")
+            st.progress(ratio)
+
+
 def display_analysis_dashboard(
     ats_score,
     matched_keywords,
@@ -374,6 +411,8 @@ def display_analysis_dashboard(
     category_matches=None,
     validation_result=None,
     validation_error=None,
+    section_scores=None,
+    ai_provider_label=None,
 ):
     st.divider()
 
@@ -400,34 +439,25 @@ def display_analysis_dashboard(
             progress_value = max(0.0, min(ats_score / 100, 1.0))
             st.progress(progress_value)
 
+            display_score_breakdown(section_scores)
+
             with st.expander("ℹ️ What is ATS and what does this score mean?"):
                 st.markdown("""
 ### What is an ATS?
 
-An **Applicant Tracking System (ATS)** is software used by many employers to organize and search job applications. It often scans resumes for relevant skills, keywords, and job-related information before a recruiter reviews them.
+An **Applicant Tracking System (ATS)** is software used by many employers to organize and search job applications. It scans resumes for relevant skills, keywords, experience, and qualifications before a recruiter reviews them.
 
 ### How is this score calculated?
 
-This application compares the **skills, technologies, and keywords** in your resume with those found in the job description.
+This application deterministically evaluates your resume against the job description across **7 weighted dimensions (100 points total)**:
 
-A higher score generally means your resume contains more of the terms that appear in the job posting.
-
-### Current Version
-
-The ATS score shown in this application is based on the evaluation features currently implemented.
-
-At present, the score primarily reflects **technical skills and keyword matching** against the job description.
-
-Future updates will expand the ATS score to include additional factors such as:
-
-- Professional experience
-- Projects
-- Education
-- Certifications
-- Soft skills
-- Resume formatting
-
-As these modules are implemented, the ATS score will become a more comprehensive representation of resume quality.
+- **Technical Skills** (45 pts)
+- **Experience** (20 pts)
+- **Projects** (10 pts)
+- **Soft Skills** (10 pts)
+- **Education** (5 pts)
+- **Certifications** (5 pts)
+- **Formatting** (5 pts)
 """)
 
     with keyword_col:
@@ -511,8 +541,19 @@ As these modules are implemented, the ATS score will become a more comprehensive
             use_container_width=True
         )
 
+        cover_letter = (sections.get("Tailored Cover Letter") or "").strip()
+        if cover_letter:
+            st.download_button(
+                label="Download Tailored Cover Letter (.txt)",
+                data=cover_letter,
+                file_name="tailored_cover_letter.txt",
+                mime="text/plain",
+                use_container_width=True,
+            )
+
     st.divider()
 
+    provider_footer = ai_provider_label or "your configured AI provider"
     st.caption(
-        "Built with ❤️ using Python, Streamlit, and Ollama (llama3.2:3b)"
+        f"Built with ❤️ using Python, Streamlit, and {provider_footer}"
     )

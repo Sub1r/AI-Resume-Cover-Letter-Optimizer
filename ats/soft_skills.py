@@ -1,3 +1,5 @@
+import re
+
 from .normalization import normalize_text
 
 SOFT_SKILLS = {
@@ -27,7 +29,7 @@ SOFT_SKILLS = {
 
 def extract_soft_skills(text: str) -> set[str]:
     """
-    Extract known soft skills from text.
+    Extract known soft skills from text using word-boundary matching.
 
     Returns
     -------
@@ -37,10 +39,12 @@ def extract_soft_skills(text: str) -> set[str]:
 
     normalized = normalize_text(text)
 
-    found = {
-        skill
-        for skill in SOFT_SKILLS
-        if normalize_text(skill) in normalized
-    }
+    found = set()
+    for skill in SOFT_SKILLS:
+        norm_skill = normalize_text(skill)
+        if not norm_skill:
+            continue
+        if re.search(rf"\b{re.escape(norm_skill)}\b", normalized):
+            found.add(skill)
 
     return found

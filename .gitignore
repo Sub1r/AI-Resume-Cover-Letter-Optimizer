@@ -16,3 +16,6 @@ venv/
 
 # macOS
 .DS_Store
+
+# Generated test artifacts
+test_report.pdf

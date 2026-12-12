@@ -8,18 +8,12 @@ Built with a local Large Language Model (LLM) using Ollama, this project focuses
 
 ## Overview
 
-The **AI Resume & Cover Letter Optimizer** is a Streamlit-based AI application that analyzes resumes against job requirements and provides actionable improvement suggestions.
+The **AI Resume & Cover Letter Optimizer** (`ResumeAI`) is a Streamlit-based AI application with two integrated workspaces:
 
-The application combines:
+* **Guided Resume Builder**: Conversational, deterministic step-by-step resume interview with live HTML preview and PDF/HTML export, plus one-click handoff to the Optimizer.
+* **Resume & Cover Letter Optimizer**: Upload a resume (PDF, DOCX, TXT) or paste text, compare it against a job description across 7 weighted ATS dimensions, review grounded AI feedback (with deterministic hallucination/accuracy checks), and export a PDF report or tailored cover letter.
 
-* Resume document extraction
-* ATS keyword matching
-* AI-powered analysis using Ollama
-* Structured response parsing
-* Interactive dashboard visualization
-* Automated PDF report generation
-
-The project demonstrates how modern AI applications can combine document processing, prompt engineering, and local LLM inference into a complete end-to-end workflow.
+Supports local inference via **Ollama** as well as cloud providers (**Groq**, **Gemini**, **OpenRouter**).
 
 ---
 
@@ -125,15 +119,21 @@ assets/
 ```
 AI-Resume-Cover-Letter-Optimizer/
 
-├── app.py                  # Main Streamlit application
-├── ai_client.py            # Ollama AI communication layer
-├── ats_utils.py             # ATS scoring and keyword analysis
-├── file_handler.py          # Resume file extraction utilities
-├── prompts.py               # AI prompt construction
-├── report_generator.py      # PDF report generation
-├── response_parser.py       # AI response processing
-├── styles.py                # UI styling
-├── ui_components.py         # Dashboard components
+├── app.py                  # Main Streamlit app & mode routing (Home / Builder / Analyzer)
+├── ai_client.py            # Ollama, Groq, Gemini, and OpenRouter providers
+├── ai_validator.py         # Deterministic accuracy checks for AI output
+├── ats/                    # ATS parsers, scoring, improvement, rewrite & builder engines
+├── ats_utils.py            # 7-dimension ATS scoring pipeline
+├── file_handler.py         # PDF, DOCX (paragraphs + tables), and TXT extraction
+├── prompts.py              # Grounded AI analysis prompt construction
+├── report_generator.py     # ReportLab PDF report generation
+├── response_parser.py      # AI section parser
+├── styles.py               # Workspace themes & CSS
+├── ui_builder.py           # Guided Resume Builder UI
+├── ui_components.py        # Analysis Dashboard & export UI
+├── ui_landing.py           # Landing page UI
+├── tests/                  # Automated pytest suite
+├── pyproject.toml          # Pytest configuration
 ├── requirements.txt
 ├── test_pdf.py
 ├── .gitignore
@@ -332,11 +332,19 @@ Planned improvements:
 * Add job description upload support
 * Improve ATS scoring using semantic similarity models
 * Add resume version comparison
-* Add cover letter generation workflow
 * Add authentication system
 * Add cloud deployment option
-* Add automated testing pipeline
 * Add application screenshots and demo GIF
+
+---
+
+# Running Tests
+
+Run the full offline test suite (unit, integration, and Streamlit `AppTest` UI tests):
+
+```bash
+python -X utf8 -m pytest
+```
 
 ---
 

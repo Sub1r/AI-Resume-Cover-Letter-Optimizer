@@ -55,11 +55,19 @@ OPTIMIZER_HEADING = "Start Your Resume Analysis"
 # Driving the app
 # ---------------------------------------------------------------------------
 
-def _ollama(*args, **kwargs):
-    """A provider that resolves, for the tests that enter a workspace."""
-    import ai_client
+class FakeGenerator:
+    """Deterministic test double so landing-page tests never contact Ollama."""
 
-    return ai_client.OllamaTextGenerator()
+    def __init__(self, model: str | None = None):
+        self.model = model or "test-model"
+
+    def generate(self, prompt: str) -> str:
+        return "Could you tell me more about your experience?"
+
+
+def _ollama(*args, **kwargs):
+    """A deterministic fake provider for tests that enter a workspace."""
+    return FakeGenerator()
 
 
 def _never(*args, **kwargs):
@@ -107,11 +115,16 @@ def boot(monkeypatch, provider=_ollama):
 
     ``provider`` is what ``create_text_generator`` does for this run, so
     a test can make the whole product unreachable and see whether the
-    page notices.
+    page notices.  Network requests via ``ai_client.requests.post`` are
+    also blocked so tests cannot silently hit a local or remote model.
     """
     import ai_client
 
+    def _forbid_network(*args, **kwargs):
+        raise AssertionError("Real network call attempted in landing-page test.")
+
     monkeypatch.setattr(ai_client, "create_text_generator", provider)
+    monkeypatch.setattr(ai_client.requests, "post", _forbid_network)
 
     app = AppTest.from_file(str(APP), default_timeout=60)
     app.run()
@@ -512,6 +525,23 @@ def test_the_landing_page_never_constructs_a_provider(monkeypatch):
     button(app, BUILD_CTA).click().run()
 
     assert calls
+
+
+def test_landing_page_suite_never_attempts_real_ollama_request(monkeypatch):
+    """Entering the Builder and answering must not issue any HTTP call."""
+    app = boot(monkeypatch)
+    button(app, BUILD_CTA).click().run()
+
+    assert not app.exception
+    assert BUILDER_HEADING in shown(app)
+
+    app.text_input[0].set_value("Ada Lovelace")
+    app.run()
+    app.button[0].click().run()
+
+    assert app.session_state["builder_session"].profile.contact.full_name == (
+        "Ada Lovelace"
+    )
 
 
 # ---------------------------------------------------------------------------

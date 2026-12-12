@@ -1,6 +1,7 @@
 streamlit
 python-dotenv
-openai
 requests
 pypdf
 python-docx
+reportlab
+pytest

@@ -50,6 +50,7 @@ from .render import (
     render_resume_html,
     render_resume_pdf,
     render_resume_sections,
+    render_resume_text,
 )
 from .models import (
     REPEATABLE_SECTIONS,
@@ -114,6 +115,7 @@ __all__ = [
     "render_resume_html",
     "render_resume_pdf",
     "render_resume_sections",
+    "render_resume_text",
     "set_current_field",
     "start_session",
     "submit_answer",

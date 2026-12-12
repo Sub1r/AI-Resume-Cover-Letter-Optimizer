@@ -1,7 +1,23 @@
+from html import escape
 from io import BytesIO
+import re
 
+from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _format_paragraph_text(text: str) -> str:
+    """
+    Escape XML/HTML characters for ReportLab Paragraph and convert simple
+    markdown bold markers (``**...**``) to ``<b>...</b>``.
+    """
+    escaped = escape(text, quote=False)
+    escaped = _BOLD_RE.sub(r"<b>\1</b>", escaped)
+    return escaped.replace("\n", "<br/>")
 
 
 def generate_pdf_report(title, content):
@@ -22,17 +38,47 @@ def generate_pdf_report(title, content):
         The generated PDF as a byte string.
     """
 
-    # Defensive check to prevent errors if content is not a string
-    content = content if isinstance(content, str) else ""
+    safe_title = (
+        title.replace("\r\n", "\n").replace("\r", "\n")
+        if isinstance(title, str)
+        else ""
+    )
+    safe_content = (
+        content.replace("\r\n", "\n").replace("\r", "\n")
+        if isinstance(content, str)
+        else ""
+    )
 
     buffer = BytesIO()
-    document = SimpleDocTemplate(buffer)
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=LETTER,
+        title=safe_title or "Resume Analysis Report",
+        invariant=1,
+    )
     styles = getSampleStyleSheet()
 
     elements = [
-        Paragraph(title, styles["Heading1"]),
-        Paragraph(content.replace("\n", "<br/>"), styles["BodyText"])
+        Paragraph(_format_paragraph_text(safe_title), styles["Heading1"]),
+        Spacer(1, 8),
     ]
+
+    blocks = [
+        block.strip()
+        for block in safe_content.split("\n\n")
+        if block.strip()
+    ]
+
+    if not blocks:
+        elements.append(
+            Paragraph(_format_paragraph_text(safe_content), styles["BodyText"])
+        )
+    else:
+        for block in blocks:
+            elements.append(
+                Paragraph(_format_paragraph_text(block), styles["BodyText"])
+            )
+            elements.append(Spacer(1, 6))
 
     document.build(elements)
 

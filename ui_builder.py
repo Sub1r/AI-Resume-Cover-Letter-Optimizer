@@ -44,6 +44,8 @@ is over.
 
 from __future__ import annotations
 
+from typing import Callable
+
 import streamlit as st
 from ai_client import TextGenerator
 from ats.builder import (
@@ -55,6 +57,7 @@ from ats.builder import (
     render_resume_html,
     render_resume_pdf,
     render_resume_sections,
+    render_resume_text,
     start_session,
     submit_answer,
     update_completion,
@@ -800,7 +803,10 @@ def _draw_nav(session: BuilderSession) -> None:
 # ---------------------------------------------------------------------------
 
 
-def render_builder(text_generator: TextGenerator | None) -> None:
+def render_builder(
+    text_generator: TextGenerator | None,
+    on_optimize_resume: Callable[[str], None] | None = None,
+) -> None:
     """
     Draw the builder interview, from wherever it has got to.
 
@@ -855,6 +861,12 @@ def render_builder(text_generator: TextGenerator | None) -> None:
 
             if session.complete:
                 _draw_downloads(sections, html)
+
+                if on_optimize_resume is not None and st.button(
+                    "Optimize this resume for a job →",
+                    use_container_width=True,
+                ):
+                    on_optimize_resume(render_resume_text(sections))
 
 
 def _draw_interview(

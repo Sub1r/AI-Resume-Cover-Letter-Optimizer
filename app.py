@@ -1,5 +1,6 @@
 import os
 
+from dotenv import load_dotenv
 import streamlit as st
 from ats.ai_context import build_ai_context
 from prompts import build_resume_analysis_prompt
@@ -26,6 +27,8 @@ from styles import apply_builder_styles, apply_custom_styles
 from ats.rewrite.batch_rewrite_engine import BatchRewriteEngine
 from ats.rewrite.ollama_provider import OllamaProvider
 from ats.rewrite.rewrite_styles import RewriteStyle
+
+load_dotenv()
 
 # The three things the app can be.  The landing page is the front door
 # and the only one that is not a workspace; the other two are the work
@@ -185,6 +188,18 @@ def _enter(mode: str) -> None:
     st.rerun()
 
 
+def _send_built_resume_to_analyzer(built_resume_text: str) -> None:
+    """Prefill the Analyzer with a built resume and switch modes."""
+    st.session_state["analyzer_resume_text"] = built_resume_text
+    st.session_state.pop("last_analysis_result", None)
+    st.session_state["_pending_app_mode"] = MODE_ANALYZE
+    st.rerun()
+
+
+pending_mode = st.session_state.pop("_pending_app_mode", None)
+if pending_mode is not None:
+    st.session_state["app_mode"] = pending_mode
+
 app_mode = st.session_state.get("app_mode", MODE_HOME)
 
 if app_mode == MODE_HOME:
@@ -318,7 +333,10 @@ if app_mode == MODE_BUILD:
     # decides how a workspace is themed.  Every rule in it is scoped to
     # the builder's container, so the optimizer below is untouched.
     apply_builder_styles()
-    render_builder(text_generator)
+    render_builder(
+        text_generator,
+        on_optimize_resume=_send_built_resume_to_analyzer,
+    )
     st.stop()
 
 if text_generator is None:
@@ -395,6 +413,7 @@ with input_col1:
             resume_text = st.text_area(
                 "Or paste your resume here",
                 height=330,
+                key="analyzer_resume_text",
                 placeholder="Example: Education, skills, experience, projects..."
             )
 
@@ -413,6 +432,7 @@ with input_col2:
         job_description = st.text_area(
             "Paste the job description here",
             height=415,
+            key="analyzer_job_description",
             placeholder="Example: Responsibilities, required skills, qualifications..."
         )
 
@@ -465,77 +485,51 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
-if not analyze_button:
-    st.info(
-        """
-        ### 📊 Analysis Dashboard
-
-        Your personalized AI resume analysis will appear here after you click **🚀 Analyze Resume**.
-
-        **You'll receive:**
-
-        ✅ Resume Match Score
-
-        📋 Overall Match Summary
-
-        ✅ Matching Skills & Keywords
-
-        ⚠️ Missing Skills & Keywords
-
-        💡 Personalized Resume Improvements
-
-        💌 Tailored Cover Letter
-
-        🎤 Interview Preparation Questions
-
-        📄 Downloadable PDF Report
-        """
-    )
 if analyze_button:
     if not resume_text.strip() or not job_description.strip():
         st.warning("Please paste both your resume and the job description.")
     else:
-        ats_result = analyze_resume(
-            resume_text,
-            job_description
-        )
-
-        # The rewrite engine reuses the generator selected above, so every
-        # AI call in the app goes through the same backend.
-        rewrite_engine = BatchRewriteEngine(
-            provider=OllamaProvider(text_generator),
-            rewrite_style=rewrite_style,
-        )
-
-        improvement_context = ImprovementContext(
-            resume=ats_result.resume,
-            ats_result=ats_result,
-            skill_match=ats_result.skill_match,
-            formatting_metrics=ats_result.formatting_metrics,
-        )
-
-        improvement_report = generate_improvement_report(
-            improvement_context,
-        )
-
-        improvement_report = rewrite_engine.rewrite_report(
-            improvement_report
-        )
-
-        ai_context = build_ai_context(
-            ats_result,
-            improvement_report,
-        )
-
-        prompt = build_resume_analysis_prompt(
-            resume_text,
-            job_description,
-            ai_context,
-        )
-
         with st.spinner(
             "Analyzing your resume and generating personalized recommendations..."
         ):
+            ats_result = analyze_resume(
+                resume_text,
+                job_description
+            )
+
+            # The rewrite engine reuses the generator selected above, so every
+            # AI call in the app goes through the same backend.
+            rewrite_engine = BatchRewriteEngine(
+                provider=OllamaProvider(text_generator),
+                rewrite_style=rewrite_style,
+            )
+
+            improvement_context = ImprovementContext(
+                resume=ats_result.resume,
+                ats_result=ats_result,
+                skill_match=ats_result.skill_match,
+                formatting_metrics=ats_result.formatting_metrics,
+            )
+
+            improvement_report = generate_improvement_report(
+                improvement_context,
+            )
+
+            improvement_report = rewrite_engine.rewrite_report(
+                improvement_report
+            )
+
+            ai_context = build_ai_context(
+                ats_result,
+                improvement_report,
+            )
+
+            prompt = build_resume_analysis_prompt(
+                resume_text,
+                job_description,
+                ai_context,
+            )
+
             try:
                 ai_response = text_generator.generate(prompt)
 
@@ -574,15 +568,68 @@ if analyze_button:
         except Exception as validation_failure:
             validation_error = str(validation_failure)
 
-        display_analysis_dashboard(
-            ats_result.ats_score,
-            ats_result.matched_skills,
-            ats_result.missing_skills,
-            sections,
-            improvement_report,
-            category_matches=ats_result.category_matches,
-            validation_result=validation_result,
-            validation_error=validation_error,
-        )
+        st.session_state["last_analysis_result"] = {
+            "input_signature": (resume_text, job_description),
+            "ats_score": ats_result.ats_score,
+            "matched_skills": ats_result.matched_skills,
+            "missing_skills": ats_result.missing_skills,
+            "sections": sections,
+            "improvement_report": improvement_report,
+            "category_matches": ats_result.category_matches,
+            "section_scores": ats_result.section_scores,
+            "validation_result": validation_result,
+            "validation_error": validation_error,
+            "ai_provider_label": ai_provider_label,
+        }
+
+saved_analysis = st.session_state.get("last_analysis_result")
+
+if (
+    saved_analysis is not None
+    and saved_analysis.get("input_signature") == (resume_text, job_description)
+):
+    display_analysis_dashboard(
+        saved_analysis["ats_score"],
+        saved_analysis["matched_skills"],
+        saved_analysis["missing_skills"],
+        saved_analysis["sections"],
+        saved_analysis["improvement_report"],
+        category_matches=saved_analysis.get("category_matches"),
+        validation_result=saved_analysis.get("validation_result"),
+        validation_error=saved_analysis.get("validation_error"),
+        section_scores=saved_analysis.get("section_scores"),
+        ai_provider_label=saved_analysis.get("ai_provider_label"),
+    )
+elif saved_analysis is not None and not analyze_button:
+    st.info(
+        "Your resume or job description changed. "
+        "Click **🚀 Analyze Resume** to run an updated analysis."
+    )
+elif not analyze_button:
+    st.info(
+        """
+        ### 📊 Analysis Dashboard
+
+        Your personalized AI resume analysis will appear here after you click **🚀 Analyze Resume**.
+
+        **You'll receive:**
+
+        ✅ Resume Match Score
+
+        📋 Overall Match Summary
+
+        ✅ Matching Skills & Keywords
+
+        ⚠️ Missing Skills & Keywords
+
+        💡 Personalized Resume Improvements
+
+        💌 Tailored Cover Letter
+
+        🎤 Interview Preparation Questions
+
+        📄 Downloadable PDF Report
+        """
+    )
 
 
