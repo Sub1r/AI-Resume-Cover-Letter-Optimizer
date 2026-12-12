@@ -770,3 +770,65 @@ def render_resume_pdf(sections: list[ResumeSection]) -> bytes:
     buffer.seek(0)
 
     return buffer.getvalue()
+
+
+def render_resume_text(sections: list[ResumeSection]) -> str:
+    """
+    Render the sections to plain text suitable for the ATS Analyzer.
+
+    Reads the same ``ResumeSection`` list as HTML and PDF so what the
+    candidate sends to the optimizer matches what they built.
+    """
+    blocks: list[str] = []
+
+    for section in sections:
+        if section.kind == KIND_HEADER:
+            header_lines = []
+            if section.text:
+                header_lines.append(section.text)
+            header_lines.extend(section.lines)
+            if section.tags:
+                header_lines.append("  |  ".join(section.tags))
+            if header_lines:
+                blocks.append("\n".join(header_lines))
+            continue
+
+        sec_lines: list[str] = []
+        if section.heading:
+            sec_lines.append(section.heading)
+
+        if section.kind == KIND_ENTRIES:
+            for entry in section.entries:
+                if entry.title:
+                    sec_lines.append(entry.title)
+                if entry.subtitle:
+                    sec_lines.append(entry.subtitle)
+                if entry.details:
+                    sec_lines.append("  |  ".join(entry.details))
+                for line in entry.lines:
+                    sec_lines.append(f"- {line}")
+                if entry.tags:
+                    sec_lines.append(f"Technologies: {', '.join(entry.tags)}")
+                sec_lines.append("")
+
+        elif section.kind == KIND_TAGS:
+            joined = ", ".join(section.tags)
+            if section.text:
+                label = (
+                    section.text
+                    if section.text.lower().endswith("skills")
+                    else f"{section.text} Skills"
+                )
+                sec_lines.append(label)
+            sec_lines.append(joined)
+
+        else:
+            if section.text:
+                sec_lines.append(section.text)
+            sec_lines.extend(section.lines)
+
+        text_block = "\n".join(sec_lines).strip()
+        if text_block:
+            blocks.append(text_block)
+
+    return "\n\n".join(blocks)
