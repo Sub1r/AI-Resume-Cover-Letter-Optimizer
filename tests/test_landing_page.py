@@ -33,9 +33,9 @@ from ui_landing import (
     GET_STARTED_CTA,
     HEADLINE_BOTTOM,
     HEADLINE_TOP,
+    HOW_IT_WORKS_STEPS,
     NAV_LINKS,
     OPTIMIZE_CTA,
-    SIGN_IN_LABEL,
     SUPPORTING_TEXT,
     VALUE_PROPOSITIONS,
 )
@@ -218,7 +218,12 @@ def test_the_landing_page_says_what_the_product_does(monkeypatch):
     for link in NAV_LINKS:
         assert link in page
 
-    assert SIGN_IN_LABEL in page
+    for _num, title, text in HOW_IT_WORKS_STEPS:
+        assert title in page
+        assert text in page
+
+    for placeholder in ("Pricing", "Examples", "Sign in"):
+        assert placeholder not in page
 
 
 def test_the_landing_page_has_a_resume_being_built(monkeypatch):
@@ -279,6 +284,16 @@ def test_the_value_grid_is_markup_and_not_its_own_source(monkeypatch):
 
     assert grid.count("resumeai-value-card") == len(VALUE_PROPOSITIONS)
     assert "\n" not in grid
+
+
+def test_the_how_it_works_strip_is_single_line_markup(monkeypatch):
+    strip = block_containing(
+        boot(monkeypatch).markdown,
+        'class="resumeai-steps-grid"',
+    )
+
+    assert strip.count("resumeai-step-card") == len(HOW_IT_WORKS_STEPS)
+    assert "\n" not in strip
 
 
 def block_containing(blocks, marker: str) -> str:

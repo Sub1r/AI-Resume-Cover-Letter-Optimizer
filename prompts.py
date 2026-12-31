@@ -2,7 +2,31 @@ def build_resume_analysis_prompt(
     resume_text,
     job_description,
     ai_context,
+    *,
+    company_name: str | None = None,
+    hiring_manager: str | None = None,
+    cover_letter_tone: str | None = None,
 ):
+    pref_lines = []
+    if company_name and company_name.strip():
+        pref_lines.append(f"- Target company: {company_name.strip()}")
+    if hiring_manager and hiring_manager.strip():
+        pref_lines.append(f"- Address the letter to: {hiring_manager.strip()}")
+    if (
+        cover_letter_tone
+        and cover_letter_tone.strip()
+        and cover_letter_tone.strip().lower() != "default (professional)"
+    ):
+        pref_lines.append(f"- Requested tone: {cover_letter_tone.strip()}")
+
+    cover_letter_preferences = ""
+    if pref_lines:
+        cover_letter_preferences = (
+            "\n\nCover Letter Preferences:\n"
+            + "\n".join(pref_lines)
+            + "\nApply these preferences while strictly following all factual grounding rules above."
+        )
+
     prompt = f"""
 You are an expert resume reviewer, ATS specialist, and career coach.
 
@@ -175,7 +199,7 @@ Do not recommend skills that are already marked as matched by the ATS analysis.
 
 Write a concise, professional cover letter tailored to this job.
 
-Use the resume and job description as context, but do not invent experience that is not present.
+Use the resume and job description as context, but do not invent experience that is not present.{cover_letter_preferences}
 
 ## Interview Preparation Questions
 

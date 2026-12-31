@@ -1,3 +1,5 @@
+import pytest
+
 from ats.education import extract_education
 
 
@@ -165,3 +167,58 @@ def test_extract_multiple_education_entries_without_duplicates():
         "University of Texas",
         "Stanford University",
     ]
+
+
+@pytest.mark.parametrize(
+    "degree_line",
+    [
+        "BSc in Computer Science",
+        "B.Sc Computer Science",
+        "B.Sc. in Physics",
+        "MSc in Data Science",
+        "M.Sc Data Science",
+        "M.Sc. in Mathematics",
+        "BA in Economics",
+        "B.A. in Literature",
+        "MA in History",
+        "M.A. in Philosophy",
+        "BTech in Information Technology",
+        "MTech in Artificial Intelligence",
+        "Diploma in Web Development",
+        "Doctorate in Physics",
+        "Ph.D in Computer Science",
+        "Ph.D. in Chemistry",
+    ],
+)
+def test_extract_education_recognizes_common_degree_abbreviations(degree_line):
+
+    resume = f"""
+    Education
+    {degree_line}
+    State University
+    """
+
+    education = extract_education(resume)
+
+    assert len(education) == 1
+    assert education[0].degree == degree_line
+    assert education[0].institution == "State University"
+
+
+@pytest.mark.parametrize(
+    "non_degree_line",
+    [
+        "Database Engineering",
+        "Project Management",
+        "Webmaster Operations",
+    ],
+)
+def test_extract_education_rejects_substring_false_positives(non_degree_line):
+
+    resume = f"""
+    Education
+    {non_degree_line}
+    State University
+    """
+
+    assert extract_education(resume) == []

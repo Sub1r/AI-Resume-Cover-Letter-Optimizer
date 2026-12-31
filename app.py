@@ -254,6 +254,16 @@ with st.sidebar:
     st.header("Project Info")
 
     if app_mode == MODE_ANALYZE:
+        fast_ats_only = st.toggle(
+            "Fast ATS-only mode (skip AI)",
+            value=False,
+            key="fast_ats_only",
+            help=(
+                "Run instant deterministic ATS scoring and rule-based "
+                "recommendations without calling an AI provider."
+            ),
+        )
+
         # Rewrite style only affects the analysis report, so it is not
         # offered in the builder, where no report is produced.
         rewrite_style = st.selectbox(
@@ -262,6 +272,8 @@ with st.sidebar:
             index=0,
             help="Choose how AI rewrites resume recommendations.",
         )
+    else:
+        fast_ats_only = False
 
     if provider_error:
         st.error(
@@ -339,15 +351,21 @@ if app_mode == MODE_BUILD:
     )
     st.stop()
 
-if text_generator is None:
-    st.error(
-        f"❌ Unsupported AI provider '{ai_provider}'.\n\n"
-        f"{generator_error}\n\n"
-        "Choose a different provider in the AI Settings panel."
-    )
-    st.stop()
+if not fast_ats_only:
+    if text_generator is None:
+        st.error(
+            f"❌ Unsupported AI provider '{ai_provider}'.\n\n"
+            f"{generator_error}\n\n"
+            "Choose a different provider in the AI Settings panel."
+        )
+        st.stop()
 
-ai_provider_label = f"{ai_provider.title()} ({text_generator.model})"
+if fast_ats_only:
+    ai_provider_label = "Deterministic ATS Engine (Fast Mode)"
+elif text_generator is not None:
+    ai_provider_label = f"{ai_provider.title()} ({text_generator.model})"
+else:
+    ai_provider_label = f"{ai_provider.title()} (Unavailable)"
 
 st.markdown(
     f"""
@@ -429,11 +447,56 @@ with input_col2:
             unsafe_allow_html=True
         )
 
-        job_description = st.text_area(
-            "Paste the job description here",
-            height=415,
-            key="analyzer_job_description",
-            placeholder="Example: Responsibilities, required skills, qualifications..."
+        uploaded_jd = st.file_uploader(
+            "Upload job description file (optional)",
+            type=["txt", "pdf", "docx"],
+            key="jd_file_uploader",
+        )
+
+        if uploaded_jd is not None:
+            try:
+                job_description = extract_text_from_file(uploaded_jd)
+
+                if job_description.strip():
+                    st.success("✅ Job description uploaded successfully.")
+                else:
+                    st.error(
+                        "We couldn't extract text from this file.\n\n"
+                        "Please try another PDF, DOCX, or TXT file, or paste the job description manually."
+                    )
+                    job_description = ""
+
+            except Exception:
+                st.error(
+                    "❌ Unable to read this file.\n\n"
+                    "Please upload a valid PDF, DOCX, or TXT job description."
+                )
+                job_description = ""
+        else:
+            job_description = st.text_area(
+                "Paste the job description here",
+                height=330,
+                key="analyzer_job_description",
+                placeholder="Example: Responsibilities, required skills, qualifications..."
+            )
+
+with st.expander("Cover Letter Options (Optional)", expanded=False):
+    cl_col1, cl_col2, cl_col3 = st.columns(3)
+    with cl_col1:
+        company_name = st.text_input("Company Name", key="cover_letter_company")
+    with cl_col2:
+        hiring_manager = st.text_input("Hiring Manager", key="cover_letter_hiring_manager")
+    with cl_col3:
+        cover_letter_tone = st.selectbox(
+            "Cover Letter Tone",
+            options=[
+                "Default (Professional)",
+                "Concise & Direct",
+                "Confident & Impact-Focused",
+                "Warm & Enthusiastic",
+            ],
+            index=0,
+            key="cover_letter_tone",
         )
 
 button_col1, button_col2, button_col3 = st.columns([1, 1, 1])
@@ -485,23 +548,28 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+current_signature = (
+    resume_text,
+    job_description,
+    fast_ats_only,
+    company_name,
+    hiring_manager,
+    cover_letter_tone,
+)
+
 if analyze_button:
     if not resume_text.strip() or not job_description.strip():
         st.warning("Please paste both your resume and the job description.")
     else:
-        with st.spinner(
-            "Analyzing your resume and generating personalized recommendations..."
-        ):
+        spinner_text = (
+            "Running deterministic ATS analysis..."
+            if fast_ats_only
+            else "Analyzing your resume and generating personalized recommendations..."
+        )
+        with st.spinner(spinner_text):
             ats_result = analyze_resume(
                 resume_text,
                 job_description
-            )
-
-            # The rewrite engine reuses the generator selected above, so every
-            # AI call in the app goes through the same backend.
-            rewrite_engine = BatchRewriteEngine(
-                provider=OllamaProvider(text_generator),
-                rewrite_style=rewrite_style,
             )
 
             improvement_context = ImprovementContext(
@@ -515,61 +583,79 @@ if analyze_button:
                 improvement_context,
             )
 
-            improvement_report = rewrite_engine.rewrite_report(
-                improvement_report
-            )
+            validation_result = None
+            validation_error = None
 
-            ai_context = build_ai_context(
-                ats_result,
-                improvement_report,
-            )
-
-            prompt = build_resume_analysis_prompt(
-                resume_text,
-                job_description,
-                ai_context,
-            )
-
-            try:
-                ai_response = text_generator.generate(prompt)
-
-                sections = parse_ai_response(ai_response)
-
-            except Exception:
-                st.error(
-                    f"❌ Unable to reach the {ai_provider_label} AI provider."
-                    "\n\n"
-                    "Please make sure:\n"
-                    f"- {ai_provider_label} is configured correctly\n"
-                    "- For cloud providers, the API key environment "
-                    "variable is set\n"
-                    "- For the local provider, the Ollama server is running "
-                    "and accessible"
+            if fast_ats_only:
+                sections = {}
+                result_provider_label = "Deterministic ATS Engine (Fast Mode)"
+            else:
+                # The rewrite engine reuses the generator selected above, so
+                # every AI call in the app goes through the same backend.
+                rewrite_engine = BatchRewriteEngine(
+                    provider=OllamaProvider(text_generator),
+                    rewrite_style=rewrite_style,
+                    consolidate_categories=True,
                 )
-                st.stop()
 
-        # Deterministic, warning-only accuracy check on the AI output.
-        # Only the sections the dashboard actually presents are checked:
-        # the AI's hidden "Resume Improvement Suggestions" section is
-        # replaced on screen by the deterministic report, so findings
-        # there would describe content the user never sees.
-        #
-        # It never rewrites the analysis: a failure here is surfaced as a
-        # warning so the user still sees the full result.
-        validation_result = None
-        validation_error = None
+                improvement_report = rewrite_engine.rewrite_report(
+                    improvement_report
+                )
 
-        try:
-            validation_result = validate_ai_sections(
-                visible_ai_sections(sections),
-                ats_result,
-                resume_text,
-            )
-        except Exception as validation_failure:
-            validation_error = str(validation_failure)
+                ai_context = build_ai_context(
+                    ats_result,
+                    improvement_report,
+                )
+
+                prompt = build_resume_analysis_prompt(
+                    resume_text,
+                    job_description,
+                    ai_context,
+                    company_name=company_name,
+                    hiring_manager=hiring_manager,
+                    cover_letter_tone=cover_letter_tone,
+                )
+
+                try:
+                    ai_response = text_generator.generate(prompt)
+
+                    sections = parse_ai_response(ai_response)
+
+                except Exception:
+                    st.error(
+                        f"❌ Unable to reach the {ai_provider_label} AI provider."
+                        "\n\n"
+                        "Please make sure:\n"
+                        f"- {ai_provider_label} is configured correctly\n"
+                        "- For cloud providers, the API key environment "
+                        "variable is set\n"
+                        "- For the local provider, the Ollama server is running "
+                        "and accessible"
+                    )
+                    st.stop()
+
+                # Deterministic, warning-only accuracy check on the AI output.
+                # Only the sections the dashboard actually presents are checked:
+                # the AI's hidden "Resume Improvement Suggestions" section is
+                # replaced on screen by the deterministic report, so findings
+                # there would describe content the user never sees.
+                #
+                # It never rewrites the analysis: a failure here is surfaced as a
+                # warning so the user still sees the full result.
+                try:
+                    validation_result = validate_ai_sections(
+                        visible_ai_sections(sections),
+                        ats_result,
+                        resume_text,
+                    )
+                except Exception as validation_failure:
+                    validation_error = str(validation_failure)
+
+                result_provider_label = ai_provider_label
 
         st.session_state["last_analysis_result"] = {
-            "input_signature": (resume_text, job_description),
+            "input_signature": current_signature,
+            "fast_ats_only": fast_ats_only,
             "ats_score": ats_result.ats_score,
             "matched_skills": ats_result.matched_skills,
             "missing_skills": ats_result.missing_skills,
@@ -579,14 +665,14 @@ if analyze_button:
             "section_scores": ats_result.section_scores,
             "validation_result": validation_result,
             "validation_error": validation_error,
-            "ai_provider_label": ai_provider_label,
+            "ai_provider_label": result_provider_label,
         }
 
 saved_analysis = st.session_state.get("last_analysis_result")
 
 if (
     saved_analysis is not None
-    and saved_analysis.get("input_signature") == (resume_text, job_description)
+    and saved_analysis.get("input_signature") == current_signature
 ):
     display_analysis_dashboard(
         saved_analysis["ats_score"],
@@ -599,10 +685,11 @@ if (
         validation_error=saved_analysis.get("validation_error"),
         section_scores=saved_analysis.get("section_scores"),
         ai_provider_label=saved_analysis.get("ai_provider_label"),
+        fast_ats_only=saved_analysis.get("fast_ats_only", False),
     )
 elif saved_analysis is not None and not analyze_button:
     st.info(
-        "Your resume or job description changed. "
+        "Your resume, job description, or analysis mode changed. "
         "Click **🚀 Analyze Resume** to run an updated analysis."
     )
 elif not analyze_button:

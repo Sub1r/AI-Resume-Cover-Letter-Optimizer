@@ -733,11 +733,12 @@ def test_the_downloads_are_still_gated_on_completion():
     app = boot()
 
     assert preview(app) is not None
-    assert not downloads(app)
+    assert not [d for d in downloads(app) if d.label.startswith("Download resume")]
 
     app = complete_interview(app)
 
-    assert len(downloads(app)) == 2
+    assert len([d for d in downloads(app) if d.label.startswith("Download resume")]) == 2
+    assert any(d.label == "Download draft (.json)" for d in downloads(app))
 
 
 def test_the_preview_survives_a_profile_that_cannot_be_finished():
@@ -755,7 +756,7 @@ def test_the_preview_survives_a_profile_that_cannot_be_finished():
     assert session(app).complete is False
     assert any("no more questions" in w.value for w in app.warning)
     assert "Ada Lovelace" in resume_html(app)
-    assert not downloads(app)
+    assert not [d for d in downloads(app) if d.label.startswith("Download resume")]
 
 
 def test_the_preview_is_still_sandboxed():
@@ -1854,7 +1855,11 @@ def test_the_whole_interview_still_completes_with_a_conversation():
     app = complete_interview(boot())
 
     assert session(app).complete is True
-    assert len(downloads(app)) == 2
+    resume_downloads = [
+        d for d in downloads(app) if d.label.startswith("Download resume")
+    ]
+    assert len(resume_downloads) == 2
+    assert any(d.label == "Download draft (.json)" for d in downloads(app))
     assert "Ada Lovelace" in resume_html(app)
 
 

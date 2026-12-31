@@ -132,6 +132,18 @@ def _token_pattern(term: str) -> str:
     return r"[\s/.+#-]*".join(parts)
 
 
+def _bounded_token_pattern(term: str) -> str:
+    """
+    Build a boundary-safe, whitespace-tolerant regex for a term.
+
+    Uses ``(?<![\\w+#])`` / ``(?![\\w+#])`` rather than ``\\b`` so
+    non-word endings such as ``c++`` and ``c#`` match cleanly while
+    substrings like ``sql`` in ``postgresql`` or ``java`` in
+    ``javascript`` do not.
+    """
+    return rf"(?<![\w+#]){_token_pattern(term)}(?![\w+#])"
+
+
 def _experiential_resume_text(resume_text: str) -> str:
     """
     Return the resume text that can establish *experiential* evidence.
@@ -622,7 +634,7 @@ def _mentioned_technologies(normalized: str) -> list[str]:
     return [
         technology
         for technology in SKILL_TO_CATEGORY
-        if re.search(_token_pattern(technology), normalized)
+        if re.search(_bounded_token_pattern(technology), normalized)
     ]
 
 
@@ -635,7 +647,7 @@ def _supported_technologies(resume_text: str) -> set[str]:
     return {
         technology
         for technology in SKILL_TO_CATEGORY
-        if re.search(_token_pattern(technology), experiential)
+        if re.search(_bounded_token_pattern(technology), experiential)
     }
 
 
@@ -710,12 +722,12 @@ def _check_technology_claims(
         if technology in reported:
             continue
 
-        token = _token_pattern(technology)
+        token = _bounded_token_pattern(technology)
 
         for claim in _EXPERIENTIAL_CLAIM_PATTERNS:
-            pattern = rf"\b{claim}\b{_CLAIM_GAP}{token}\b"
+            pattern = rf"\b{claim}\b{_CLAIM_GAP}{token}"
 
-            if re.search(pattern, normalized):
+            if re.search(pattern, assertion):
                 reported.add(technology)
                 findings.append(
                     ValidationFinding(

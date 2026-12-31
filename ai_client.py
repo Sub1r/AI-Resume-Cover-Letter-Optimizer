@@ -1,5 +1,9 @@
+from collections.abc import Mapping
 import logging
+import math
 import os
+import re
+import time
 from typing import Protocol, runtime_checkable
 
 import requests
@@ -10,6 +14,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_OLLAMA_URL = "http://localhost:11434/api/generate"
 DEFAULT_MODEL = "llama3.2:3b"
 REQUEST_TIMEOUT = 60
+_MAX_ERROR_DETAIL_CHARS = 200
+_TRANSIENT_STATUS_CODES = frozenset({429, 503})
+_MAX_RETRY_AFTER_SECONDS = 5.0
+_BEARER_TOKEN_RE = re.compile(r"(?i)\bBearer\s+\S+")
 
 OLLAMA_MODEL_ENV = "OLLAMA_MODEL"
 
@@ -105,6 +113,108 @@ _extract_groq_text = _extract_chat_completion_text
 _extract_gemini_text = _extract_chat_completion_text
 
 
+def _sanitize_error_detail(
+    raw: str,
+    secret: str | None = None,
+) -> str:
+    """Collapse whitespace, redact secrets/bearer tokens, and truncate."""
+    cleaned = " ".join(raw.split())
+    if secret:
+        cleaned = cleaned.replace(secret, "[REDACTED]")
+    cleaned = _BEARER_TOKEN_RE.sub("Bearer [REDACTED]", cleaned)
+    if len(cleaned) > _MAX_ERROR_DETAIL_CHARS:
+        cleaned = cleaned[: _MAX_ERROR_DETAIL_CHARS - 3].rstrip() + "..."
+    return cleaned
+
+
+def _extract_error_detail(
+    response,
+    *,
+    secret: str | None = None,
+    allow_string_error: bool = False,
+) -> str:
+    """
+    Extract a safe, concise error detail from a non-200 HTTP response.
+
+    For OpenAI-compatible providers, JSON ``{"error": {"message": ...}}``
+    and plain-text non-JSON bodies are extracted.  When
+    ``allow_string_error=True`` (Ollama), ``{"error": "..."}`` is also
+    extracted.  Non-string values (including MagicMock stand-ins) are
+    ignored so callers never leak object representations.
+    """
+    json_failed = False
+    data = None
+
+    try:
+        data = response.json()
+    except Exception:
+        json_failed = True
+
+    if not json_failed:
+        if isinstance(data, dict):
+            error = data.get("error")
+            if isinstance(error, dict):
+                message = error.get("message")
+                if isinstance(message, str) and message.strip():
+                    return _sanitize_error_detail(message, secret)
+            elif (
+                allow_string_error
+                and isinstance(error, str)
+                and error.strip()
+            ):
+                return _sanitize_error_detail(error, secret)
+        return ""
+
+    raw_text = getattr(response, "text", None)
+    if isinstance(raw_text, str) and raw_text.strip():
+        return _sanitize_error_detail(raw_text, secret)
+
+    return ""
+
+
+def _parse_retry_after(response) -> float | None:
+    """
+    Parse a numeric ``Retry-After`` header, capped at
+    ``_MAX_RETRY_AFTER_SECONDS``.
+    """
+    headers = getattr(response, "headers", None)
+    if not isinstance(headers, Mapping):
+        return None
+
+    raw = headers.get("Retry-After")
+    if raw is None:
+        raw = headers.get("retry-after")
+
+    if not isinstance(raw, (str, int, float)):
+        return None
+
+    try:
+        seconds = float(str(raw).strip())
+    except ValueError:
+        return None
+
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+
+    return min(seconds, _MAX_RETRY_AFTER_SECONDS)
+
+
+def _format_http_error(
+    provider_name: str,
+    response,
+    *,
+    secret: str | None = None,
+    allow_string_error: bool = False,
+) -> str:
+    base = f"{provider_name} returned status code {response.status_code}."
+    detail = _extract_error_detail(
+        response,
+        secret=secret,
+        allow_string_error=allow_string_error,
+    )
+    return f"{base} {detail}" if detail else base
+
+
 class OllamaTextGenerator:
     """
     TextGenerator backed by a local Ollama model.
@@ -138,7 +248,11 @@ class OllamaTextGenerator:
 
             if response.status_code != 200:
                 raise RuntimeError(
-                    f"Ollama returned status code {response.status_code}."
+                    _format_http_error(
+                        "Ollama",
+                        response,
+                        allow_string_error=True,
+                    )
                 )
 
             data = response.json()
@@ -175,6 +289,8 @@ class _OpenAICompatibleTextGenerator:
         model: str | None = None,
         base_url: str | None = None,
         timeout: int = REQUEST_TIMEOUT,
+        max_retries: int = 2,
+        retry_backoff: float = 0.5,
     ):
         self.api_key = (
             api_key
@@ -188,6 +304,8 @@ class _OpenAICompatibleTextGenerator:
             base_url if base_url is not None else self._default_base_url
         )
         self.timeout = timeout
+        self.max_retries = max(0, max_retries)
+        self.retry_backoff = max(0.0, retry_backoff)
 
     @property
     def endpoint(self) -> str:
@@ -221,17 +339,46 @@ class _OpenAICompatibleTextGenerator:
         )
 
         try:
-            response = requests.post(
-                self.endpoint,
-                json=payload,
-                headers=headers,
-                timeout=self.timeout,
-            )
+            response = None
+            for attempt in range(self.max_retries + 1):
+                response = requests.post(
+                    self.endpoint,
+                    json=payload,
+                    headers=headers,
+                    timeout=self.timeout,
+                )
+
+                if (
+                    response.status_code in _TRANSIENT_STATUS_CODES
+                    and attempt < self.max_retries
+                ):
+                    retry_after = _parse_retry_after(response)
+                    delay = (
+                        retry_after
+                        if retry_after is not None
+                        else self.retry_backoff * (2 ** attempt)
+                    )
+                    logger.debug(
+                        "%s returned %d; retrying in %.2fs (attempt %d/%d)",
+                        self._provider_name,
+                        response.status_code,
+                        delay,
+                        attempt + 1,
+                        self.max_retries,
+                    )
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+
+                break
 
             if response.status_code != 200:
                 raise RuntimeError(
-                    f"{self._provider_name} returned status code "
-                    f"{response.status_code}."
+                    _format_http_error(
+                        self._provider_name,
+                        response,
+                        secret=self.api_key,
+                    )
                 )
 
             data = response.json()
@@ -272,12 +419,16 @@ class GroqTextGenerator(_OpenAICompatibleTextGenerator):
         model: str | None = None,
         base_url: str = DEFAULT_GROQ_BASE_URL,
         timeout: int = REQUEST_TIMEOUT,
+        max_retries: int = 2,
+        retry_backoff: float = 0.5,
     ):
         super().__init__(
             api_key=api_key,
             model=model,
             base_url=base_url,
             timeout=timeout,
+            max_retries=max_retries,
+            retry_backoff=retry_backoff,
         )
 
 
@@ -298,12 +449,16 @@ class GeminiTextGenerator(_OpenAICompatibleTextGenerator):
         model: str | None = None,
         base_url: str = DEFAULT_GEMINI_BASE_URL,
         timeout: int = REQUEST_TIMEOUT,
+        max_retries: int = 2,
+        retry_backoff: float = 0.5,
     ):
         super().__init__(
             api_key=api_key,
             model=model,
             base_url=base_url,
             timeout=timeout,
+            max_retries=max_retries,
+            retry_backoff=retry_backoff,
         )
 
 
@@ -324,12 +479,16 @@ class OpenRouterTextGenerator(_OpenAICompatibleTextGenerator):
         model: str | None = None,
         base_url: str = DEFAULT_OPENROUTER_BASE_URL,
         timeout: int = REQUEST_TIMEOUT,
+        max_retries: int = 2,
+        retry_backoff: float = 0.5,
     ):
         super().__init__(
             api_key=api_key,
             model=model,
             base_url=base_url,
             timeout=timeout,
+            max_retries=max_retries,
+            retry_backoff=retry_backoff,
         )
 
 

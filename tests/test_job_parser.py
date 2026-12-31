@@ -95,3 +95,45 @@ FastAPI
         "3+ years of backend development experience."
         not in result.required_skills
     )
+
+
+def test_prose_bullets_extract_known_skills_and_drop_noisy_fragments():
+    jd = """
+Requirements
+- 3+ years of experience with Python and Django
+- 3+ years building REST APIs with Python, FastAPI, and PostgreSQL
+- Hands-on experience deploying containerized services using Docker and Kubernetes
+- CustomInternalTool
+"""
+    result = parse_job_description(jd)
+
+    assert {"python", "django", "fastapi", "postgresql", "docker", "kubernetes"} <= result.required_skills
+    assert "custominternaltool" in result.required_skills
+    assert not any("years" in skill for skill in result.required_skills)
+    assert not any(len(skill.split()) > 4 for skill in result.required_skills)
+
+
+def test_preferred_prose_bullets_extract_known_skills():
+    jd = """
+Preferred Qualifications
+- Familiarity working with Redis, Terraform, and GitHub Actions in production
+"""
+    result = parse_job_description(jd)
+
+    assert {"redis", "terraform", "github actions"} <= result.preferred_skills
+    assert result.preferred_skill_categories["devops"] >= {"terraform", "github actions"}
+
+
+def test_extract_required_education_from_education_and_requirements():
+    jd = """
+Requirements
+- Python
+- Bachelor's degree in Computer Science
+
+Education
+Master's degree in Data Science or related field.
+"""
+    result = parse_job_description(jd)
+
+    assert {"bachelor", "computer science", "master", "data science"} <= result.required_education
+    assert "python" in result.required_skills

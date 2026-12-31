@@ -71,3 +71,35 @@ def test_batch_prompt_contains_conditional_preservation_instruction():
     assert "if applicable" in prompt or "only if" in prompt
     # The prompt must prohibit converting optional advice into unconditional.
     assert "unconditional" in prompt.lower() or "optional" in prompt.lower()
+
+
+def test_batch_prompt_omits_category_when_none_and_includes_when_set():
+    without_category = BatchRewriteRequest(
+        category="Skills",
+        rewrite_goal="Professional",
+        items=[
+            BatchRewriteItem(
+                id=1,
+                title="Missing Python",
+                issue="Python missing.",
+                recommendation="Add Python.",
+            )
+        ],
+    )
+    assert '"category"' not in build_batch_rewrite_prompt(without_category)
+
+    with_category = BatchRewriteRequest(
+        category="All Categories",
+        rewrite_goal="Professional",
+        items=[
+            BatchRewriteItem(
+                id=1,
+                title="Weak project bullets",
+                issue="No metrics.",
+                recommendation="Add measurable metrics.",
+                category="Projects",
+            )
+        ],
+    )
+    prompt = build_batch_rewrite_prompt(with_category)
+    assert '"category": "Projects"' in prompt

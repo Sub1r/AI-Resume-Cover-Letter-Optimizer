@@ -53,11 +53,13 @@ from ats.builder import (
     InterviewResult,
     Interviewer,
     NextQuestion,
+    deserialize_session,
     next_question,
     render_resume_html,
     render_resume_pdf,
     render_resume_sections,
     render_resume_text,
+    serialize_session,
     start_session,
     submit_answer,
     update_completion,
@@ -739,6 +741,143 @@ def _section_controls(session: BuilderSession) -> None:
         st.session_state[WORDING_KEY] = {}
         st.rerun()
 
+    _draw_edit_and_remove_controls(session)
+
+
+def _format_entry_label(section: str, entry) -> str:
+    if section == "experiences":
+        parts = [entry.company, entry.role]
+    elif section == "education":
+        parts = [entry.institution, entry.degree]
+    else:
+        parts = [entry.name]
+
+    label = " — ".join(part for part in parts if part)
+    return label or "Untitled entry"
+
+
+def _reopen_field(session: BuilderSession, field_path: str) -> None:
+    session.asked.discard(field_path)
+    section = field_path.split(".", 1)[0]
+    _bump_round(section)
+
+    cached = st.session_state.get(WORDING_KEY)
+    if isinstance(cached, dict):
+        cached.pop(field_path, None)
+
+    update_completion(session)
+
+
+def _remove_entry(session: BuilderSession, section: str, index: int) -> None:
+    entries = getattr(session.profile, section)
+    if 0 <= index < len(entries):
+        removed = entries.pop(index)
+        if session.current_entry is removed:
+            session.current_entry = None
+        update_completion(session)
+
+
+def _draw_edit_and_remove_controls(session: BuilderSession) -> None:
+    """Allow re-answering previously answered top-level fields or removing entries."""
+    repeatable_sections = {sec for sec, _label in _REPEATABLE_CONTROLS}
+    answered_fields = [
+        question
+        for question in BUILDER_QUESTIONS
+        if question.field_path.split(".", 1)[0] not in repeatable_sections
+        and question.field_path != _EXPERIENCE_GATE
+        and question.field_path in session.asked
+    ]
+    has_entries = any(
+        bool(getattr(session.profile, sec))
+        for sec, _label in _REPEATABLE_CONTROLS
+    )
+
+    with st.expander("Edit answers or remove entries", expanded=False):
+        if not answered_fields and not has_entries:
+            st.caption("No answered fields or entries to edit yet.")
+            return
+
+        if answered_fields:
+            field_labels = {
+                question.field_path: (
+                    f"{question.section.replace('_', ' ').title()}: "
+                    f"{question.field_path.split('.', 1)[-1].replace('_', ' ').title()}"
+                )
+                for question in answered_fields
+            }
+            selected_path = st.selectbox(
+                "Answered field",
+                options=[question.field_path for question in answered_fields],
+                format_func=lambda path: field_labels[path],
+                key="builder_edit_field_select",
+            )
+            if st.button(
+                "Re-answer selected field",
+                key="builder_reanswer_field",
+                use_container_width=True,
+            ):
+                _reopen_field(session, selected_path)
+                st.rerun()
+
+        for section, _add_label in _REPEATABLE_CONTROLS:
+            entries = getattr(session.profile, section)
+            if not entries:
+                continue
+
+            st.markdown(f"**{section.title()}**")
+            for index, entry in enumerate(entries):
+                label_col, btn_col = st.columns([3, 1])
+                label_col.write(_format_entry_label(section, entry))
+                if btn_col.button(
+                    "Remove",
+                    key=f"builder_remove::{section}::{index}",
+                    use_container_width=True,
+                ):
+                    _remove_entry(session, section, index)
+                    _set_notice(f"Removed {section} entry.")
+                    st.rerun()
+
+
+def _draw_draft_controls(session: BuilderSession) -> None:
+    """Save the current builder session as JSON or restore a saved draft."""
+    with st.expander("Save / Load Draft", expanded=False):
+        st.download_button(
+            "Download draft (.json)",
+            data=serialize_session(session),
+            file_name="resume_draft.json",
+            mime="application/json",
+            use_container_width=True,
+            key="builder_download_draft",
+        )
+
+        uploaded = st.file_uploader(
+            "Load draft (.json)",
+            type=["json"],
+            key="builder_draft_uploader",
+        )
+
+        if st.button(
+            "Restore draft",
+            use_container_width=True,
+            key="builder_restore_draft",
+        ):
+            if uploaded is None:
+                _set_notice("Upload a draft .json file first.")
+                st.rerun()
+
+            try:
+                raw_json = uploaded.getvalue().decode("utf-8")
+                restored = deserialize_session(raw_json)
+            except (UnicodeDecodeError, ValueError) as exc:
+                st.error(f"Could not restore draft: {exc}")
+                return
+
+            st.session_state[SESSION_KEY] = restored
+            st.session_state[ROUND_KEY] = {}
+            st.session_state[WORDING_KEY] = {}
+            _set_notice("Draft restored.")
+            st.rerun()
+
 
 def _draw_stalled(session: BuilderSession) -> None:
     """
@@ -909,6 +1048,7 @@ def _draw_interview(
         _draw_question(session, interviewer, upcoming)
         st.divider()
         _section_controls(session)
+        _draw_draft_controls(session)
 
         return
 
@@ -917,6 +1057,7 @@ def _draw_interview(
 
     st.divider()
     _section_controls(session)
+    _draw_draft_controls(session)
 
 
 def _draw_question(

@@ -213,6 +213,17 @@ class FakeStreamlit:
     def button(self, label, **kwargs):
         return False
 
+    def toggle(self, label, value=False, key=None, **kwargs):
+        if key is not None and key in self.session_state:
+            resolved = bool(self.session_state[key])
+        else:
+            resolved = bool(value)
+
+        if key is not None:
+            self.session_state[key] = resolved
+
+        return resolved
+
 
 # ---------------------------------------------------------------------------
 # Running the real app script
@@ -759,6 +770,9 @@ def test_status_lives_inside_the_ai_settings_expander():
         and any(
             isinstance(item.context_expr, ast.Call)
             and getattr(item.context_expr.func, "attr", "") == "expander"
+            and item.context_expr.args
+            and isinstance(item.context_expr.args[0], ast.Constant)
+            and item.context_expr.args[0].value == "AI Settings"
             for item in node.items
         )
     ]
@@ -847,7 +861,15 @@ def test_status_adds_no_key_input_widget(run_app):
     asked = [label for label, _o, _k in fake.selectbox_calls]
     asked += [label for label, _k in fake.text_input_calls]
 
-    assert asked == ["Rewrite Style", "AI Provider", "Model"]
+    assert asked == [
+        "Rewrite Style",
+        "AI Provider",
+        "Cover Letter Tone",
+        "Model",
+        "Company Name",
+        "Hiring Manager",
+    ]
+    assert not any("key" in label.lower() for label in asked)
 
 
 # ---------------------------------------------------------------------------

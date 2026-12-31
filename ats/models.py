@@ -43,6 +43,7 @@ class JobDescription:
     preferred_skill_categories: dict[str, set[str]] = field(default_factory=dict)
 
     responsibilities: set[str] = field(default_factory=set)
+    required_education: set[str] = field(default_factory=set)
 
 @dataclass
 class Experience:
@@ -50,6 +51,8 @@ class Experience:
     role: str = ""
     start_date: str = ""
     end_date: str = ""
+    start_month: int | None = None
+    end_month: int | None = None
 
 @dataclass
 class Education:

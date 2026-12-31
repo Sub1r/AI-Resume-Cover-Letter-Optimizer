@@ -598,12 +598,15 @@ def test_the_downloads_become_available_once_the_certification_is_named():
     """
     app = interrupted_certification()
 
-    assert not downloads(app)
+    assert not [
+        d for d in downloads(app) if d.label.startswith("Download resume")
+    ]
 
     app = step(app, answer="AWS Cloud Practitioner")
     app = walk_all(app)
 
-    pdf, html = downloads(app)
+    pdf = next(d for d in downloads(app) if d.label == "Download resume (PDF)")
+    html = next(d for d in downloads(app) if d.label == "Download resume (HTML)")
 
     assert pdf.label == "Download resume (PDF)"
     assert pdf.url.endswith(".pdf")

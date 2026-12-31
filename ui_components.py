@@ -2,7 +2,11 @@ from html import escape
 
 import streamlit as st
 from ats.improvement.improvement_models import Improvement, ImprovementReport
-from report_generator import generate_pdf_report
+from report_generator import (
+    generate_cover_letter_docx,
+    generate_cover_letter_pdf,
+    generate_pdf_report,
+)
 
 
 _SCORE_WEIGHT_MAX = {
@@ -349,9 +353,22 @@ def build_report_content(
     sections,
     validation_result=None,
     validation_error=None,
+    *,
+    ats_score=None,
+    section_scores=None,
+    matched_keywords=None,
+    missing_keywords=None,
+    improvement_report=None,
+    include_ai_sections: bool = True,
 ) -> str:
     """
     Build the PDF body from exactly the sections presented on screen.
+
+    When optional ATS summary arguments are provided, prepend the ATS
+    match score and dimension breakdown, matched/missing skill lists, and
+    categorized improvement plan before the AI analysis sections.  When
+    omitted (None), only the AI analysis sections and any validation
+    warnings are included so existing callers remain unchanged.
 
     Every presented section is always represented.  When a section has
     no content, the same "No information available." placeholder the
@@ -362,26 +379,93 @@ def build_report_content(
     """
     parts = []
 
-    for title, key, icon, _expanded in ANALYSIS_SECTIONS:
-        body = (sections.get(key) or "").strip()
+    if ats_score is not None or section_scores is not None:
+        if ats_score is not None:
+            parts.append(f"ATS Match Score: {ats_score}/100")
+        elif section_scores:
+            parts.append("ATS Score Breakdown")
 
-        parts.append(f"{icon} {title}")
-        parts.append(body if body else EMPTY_SECTION_PLACEHOLDER)
-        parts.append("")
+        if section_scores:
+            for key, max_points in _SCORE_WEIGHT_MAX.items():
+                if key not in section_scores:
+                    continue
+                label = _SCORE_LABELS.get(key, key.replace("_", " ").title())
+                parts.append(f"- {label}: {section_scores[key]}/{max_points}")
 
-    if validation_result is not None and validation_result.findings:
-        parts.append(AI_ACCURACY_WARNING_TITLE)
-        parts.append(_AI_ACCURACY_INTRO)
-        parts.extend(_finding_lines(validation_result))
-        parts.append("")
+        if ats_score is not None or section_scores:
+            parts.append("")
 
-    if validation_error:
-        parts.append(AI_ACCURACY_WARNING_TITLE)
+    if matched_keywords is not None:
+        parts.append("Matched Skills")
         parts.append(
-            "The AI accuracy check could not be completed: "
-            f"{validation_error}."
+            ", ".join(matched_keywords) if matched_keywords else "None"
         )
         parts.append("")
+
+    if missing_keywords is not None:
+        parts.append("Missing Skills")
+        parts.append(
+            ", ".join(missing_keywords) if missing_keywords else "None"
+        )
+        parts.append("")
+
+    if improvement_report is not None:
+        parts.append("Resume Improvement Plan")
+
+        if not improvement_report.improvements:
+            parts.append(
+                "No resume improvement recommendations were generated for "
+                "this analysis."
+            )
+            parts.append("")
+        else:
+            grouped_improvements = {
+                category: []
+                for category in IMPROVEMENT_CATEGORY_ORDER
+            }
+
+            for improvement in improvement_report.improvements:
+                grouped_improvements.setdefault(
+                    improvement.category,
+                    [],
+                ).append(improvement)
+
+            for category_name, improvements in grouped_improvements.items():
+                if not improvements:
+                    continue
+                parts.append(category_name)
+                for improvement in improvements:
+                    priority_label = improvement.priority or "Unspecified"
+                    parts.append(f"- [{priority_label}] {improvement.title}")
+                    if improvement.issue:
+                        parts.append(f"  Issue: {improvement.issue}")
+                    if improvement.recommendation:
+                        parts.append(
+                            f"  Recommendation: {improvement.recommendation}"
+                        )
+                parts.append("")
+
+    if include_ai_sections:
+        for title, key, icon, _expanded in ANALYSIS_SECTIONS:
+            body = (sections.get(key) or "").strip()
+
+            parts.append(f"{icon} {title}")
+            parts.append(body if body else EMPTY_SECTION_PLACEHOLDER)
+            parts.append("")
+
+        if validation_result is not None and validation_result.findings:
+            parts.append(AI_ACCURACY_WARNING_TITLE)
+            parts.append(_AI_ACCURACY_INTRO)
+            parts.extend(_finding_lines(validation_result))
+            parts.append("")
+
+        if validation_error:
+            parts.append(AI_ACCURACY_WARNING_TITLE)
+            parts.append(
+                "The AI accuracy check could not be completed: "
+                f"{validation_error}."
+            )
+            parts.append("")
 
     return "\n".join(parts).strip()
 
@@ -413,6 +497,7 @@ def display_analysis_dashboard(
     validation_error=None,
     section_scores=None,
     ai_provider_label=None,
+    fast_ats_only: bool = False,
 ):
     st.divider()
 
@@ -491,22 +576,29 @@ This application deterministically evaluates your resume against the job descrip
     # Detailed Analysis
     # ==========================
 
-    for title, key, icon, expanded in ANALYSIS_SECTIONS:
-        display_section(
-            title,
-            sections.get(key),
-            icon,
-            expanded,
+    if fast_ats_only:
+        st.info(
+            "AI-generated cover letter, narrative summary, and interview "
+            "questions were skipped in Fast ATS-only mode. Disable "
+            "**Fast ATS-only mode (skip AI)** in the sidebar to generate them."
         )
+    else:
+        for title, key, icon, expanded in ANALYSIS_SECTIONS:
+            display_section(
+                title,
+                sections.get(key),
+                icon,
+                expanded,
+            )
 
-    # ==========================
-    # AI Accuracy Check
-    # ==========================
+        # ==========================
+        # AI Accuracy Check
+        # ==========================
 
-    display_ai_accuracy_warning(
-        validation_result,
-        validation_error,
-    )
+        display_ai_accuracy_warning(
+            validation_result,
+            validation_error,
+        )
 
     st.divider()
 
@@ -522,6 +614,12 @@ This application deterministically evaluates your resume against the job descrip
         sections,
         validation_result,
         validation_error,
+        ats_score=ats_score,
+        section_scores=section_scores,
+        matched_keywords=matched_keywords,
+        missing_keywords=missing_keywords,
+        improvement_report=improvement_report,
+        include_ai_sections=not fast_ats_only,
     )
 
     pdf_report = generate_pdf_report(
@@ -543,13 +641,37 @@ This application deterministically evaluates your resume against the job descrip
 
         cover_letter = (sections.get("Tailored Cover Letter") or "").strip()
         if cover_letter:
-            st.download_button(
-                label="Download Tailored Cover Letter (.txt)",
-                data=cover_letter,
-                file_name="tailored_cover_letter.txt",
-                mime="text/plain",
-                use_container_width=True,
-            )
+            cl_pdf_col, cl_docx_col, cl_txt_col = st.columns(3)
+
+            with cl_pdf_col:
+                st.download_button(
+                    label="Cover Letter (.pdf)",
+                    data=generate_cover_letter_pdf(cover_letter),
+                    file_name="tailored_cover_letter.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                )
+
+            with cl_docx_col:
+                st.download_button(
+                    label="Cover Letter (.docx)",
+                    data=generate_cover_letter_docx(cover_letter),
+                    file_name="tailored_cover_letter.docx",
+                    mime=(
+                        "application/vnd.openxmlformats-officedocument."
+                        "wordprocessingml.document"
+                    ),
+                    use_container_width=True,
+                )
+
+            with cl_txt_col:
+                st.download_button(
+                    label="Cover Letter (.txt)",
+                    data=cover_letter,
+                    file_name="tailored_cover_letter.txt",
+                    mime="text/plain",
+                    use_container_width=True,
+                )
 
     st.divider()
 

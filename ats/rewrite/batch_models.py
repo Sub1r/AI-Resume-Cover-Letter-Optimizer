@@ -7,6 +7,7 @@ class BatchRewriteItem:
     title: str
     issue: str
     recommendation: str
+    category: str | None = None
 
 
 @dataclass

@@ -1,6 +1,21 @@
+import re
+
 from ats.models import Education
 from ats.parser_constants import RESUME_SECTION_HEADERS
 from ats.parser_helpers import detect_section_header
+
+
+_DEGREE_PATTERN = re.compile(
+    r"(?<!\w)(?:"
+    r"bachelors?|masters?|associates?|diploma|doctorate"
+    r"|b\.tech\.?|btech|m\.tech\.?|mtech"
+    r"|b\.sc\.?|bsc|m\.sc\.?|msc"
+    r"|b\.s\.?|m\.s\.?|b\.e\.?|m\.e\.?"
+    r"|b\.a\.?|ba|m\.a\.?|ma"
+    r"|mba|ph\.?d\.?"
+    r")(?!\w)",
+    re.IGNORECASE,
+)
 
 
 def extract_education(
@@ -96,24 +111,7 @@ def extract_education(
             ]
         )
 
-        is_degree = any(
-            keyword in lower_line
-            for keyword in [
-                "bachelor",
-                "master",
-                "b.tech",
-                "m.tech",
-                "b.s.",
-                "b.sc",
-                "m.s.",
-                "m.sc",
-                "b.e.",
-                "m.e.",
-                "associate",
-                "mba",
-                "phd",
-            ]
-        )
+        is_degree = _DEGREE_PATTERN.search(lower_line) is not None
 
         # A repeated degree or institution starts the next record.  Detect
         # this before assigning attributes so a new field cannot overwrite

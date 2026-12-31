@@ -60,15 +60,29 @@ class BatchRewriteEngine:
         self,
         provider: AIProvider,
         rewrite_style: RewriteStyle = RewriteStyle.PROFESSIONAL,
+        consolidate_categories: bool = False,
     ):
         self.provider = provider
         self.rewrite_style = rewrite_style
+        self.consolidate_categories = consolidate_categories
 
 
     def rewrite_report(
         self,
         report: ImprovementReport,
     ) -> ImprovementReport:
+
+        if self.consolidate_categories:
+            if not report.improvements:
+                return ImprovementReport(improvements=[])
+
+            return ImprovementReport(
+                improvements=self._rewrite_batch(
+                    "All Categories",
+                    list(report.improvements),
+                    include_category=True,
+                )
+            )
 
         grouped = group_improvements_by_category(report)
 
@@ -93,6 +107,20 @@ class BatchRewriteEngine:
         improvements: list[Improvement],
     ) -> list[Improvement]:
 
+        return self._rewrite_batch(
+            category,
+            improvements,
+            include_category=False,
+        )
+
+    def _rewrite_batch(
+        self,
+        category: str,
+        improvements: list[Improvement],
+        *,
+        include_category: bool = False,
+    ) -> list[Improvement]:
+
         request = BatchRewriteRequest(
             category=category,
             rewrite_goal=self.rewrite_style,
@@ -102,6 +130,7 @@ class BatchRewriteEngine:
                     title=improvement.title,
                     issue=improvement.issue,
                     recommendation=improvement.recommendation,
+                    category=improvement.category if include_category else None,
                 )
                 for i, improvement in enumerate(
                     improvements,

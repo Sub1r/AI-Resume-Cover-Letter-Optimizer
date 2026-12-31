@@ -355,3 +355,38 @@ def test_prompt_ats_score_explanation_may_report_deterministic_fields():
     assert "matched skills" in prompt.lower()
     assert "missing skills" in prompt.lower()
     assert "supplied ats findings" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# Optional cover letter customization
+# ---------------------------------------------------------------------------
+
+def test_prompt_is_byte_identical_when_cover_letter_options_omitted_or_blank():
+    base = build_resume_analysis_prompt("Resume", "JD", "ATS")
+    with_defaults = build_resume_analysis_prompt(
+        "Resume",
+        "JD",
+        "ATS",
+        company_name=None,
+        hiring_manager="   ",
+        cover_letter_tone="Default (Professional)",
+    )
+    assert base == with_defaults
+    assert "Cover Letter Preferences:" not in base
+
+
+def test_prompt_includes_cover_letter_preferences_when_provided():
+    prompt = build_resume_analysis_prompt(
+        "Resume",
+        "JD",
+        "ATS",
+        company_name="Acme Corp",
+        hiring_manager="Jane Smith",
+        cover_letter_tone="Concise & Direct",
+    )
+
+    assert "Cover Letter Preferences:" in prompt
+    assert "- Target company: Acme Corp" in prompt
+    assert "- Address the letter to: Jane Smith" in prompt
+    assert "- Requested tone: Concise & Direct" in prompt
+    assert "factual grounding rules" in prompt.lower()

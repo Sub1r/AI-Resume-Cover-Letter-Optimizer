@@ -240,3 +240,113 @@ def test_batch_engine_uses_rewrite_for_unconditional_original():
     assert result.improvements[0].recommendation == (
         "Include Python in your technical skills section."
     )
+
+
+# ---------------------------------------------------------------------------
+# Consolidated single-batch mode tests
+# ---------------------------------------------------------------------------
+
+def _multi_category_report() -> ImprovementReport:
+    return ImprovementReport(
+        improvements=[
+            Improvement(
+                category="Skills",
+                title="Missing Docker",
+                issue="Docker is missing.",
+                recommendation="Add Docker only if you have used it.",
+                priority="High",
+            ),
+            Improvement(
+                category="Projects",
+                title="Add metrics",
+                issue="Projects lack metrics.",
+                recommendation="Quantify outcomes in project bullets.",
+                priority="Medium",
+            ),
+            Improvement(
+                category="Experience",
+                title="Highlight impact",
+                issue="Impact unclear.",
+                recommendation="Describe measurable results from your role.",
+                priority="Low",
+            ),
+        ]
+    )
+
+
+def test_consolidated_mode_makes_single_call_and_preserves_metadata():
+    import json
+
+    class _SingleCallProvider(AIProvider):
+        def __init__(self):
+            self.received: list[RewriteRequest] = []
+
+        def rewrite(self, request: RewriteRequest) -> RewriteResult:
+            self.received.append(request)
+            response = json.dumps([
+                {
+                    "id": 1,
+                    # Intentionally drop conditional to verify per-item fallback.
+                    "rewritten": "Add Docker to your skills section.",
+                },
+                {
+                    "id": 2,
+                    "rewritten": "Include concrete metrics in each project bullet.",
+                },
+                # Omit id 3 to verify missing-item fallback.
+            ])
+            return RewriteResult(
+                success=True,
+                original_text=request.original_text,
+                rewritten_text=response,
+                warnings=[],
+                notes=[],
+                error_message=None,
+            )
+
+    provider = _SingleCallProvider()
+    engine = BatchRewriteEngine(provider, consolidate_categories=True)
+    report = _multi_category_report()
+
+    result = engine.rewrite_report(report)
+
+    assert len(provider.received) == 1
+    sent_prompt = provider.received[0].original_text
+    assert '"category": "Skills"' in sent_prompt
+    assert '"category": "Projects"' in sent_prompt
+    assert '"category": "Experience"' in sent_prompt
+
+    assert [item.category for item in result.improvements] == [
+        "Skills", "Projects", "Experience"
+    ]
+    assert [item.title for item in result.improvements] == [
+        "Missing Docker", "Add metrics", "Highlight impact"
+    ]
+    assert [item.priority for item in result.improvements] == [
+        "High", "Medium", "Low"
+    ]
+    assert [item.issue for item in result.improvements] == [
+        item.issue for item in report.improvements
+    ]
+    # Item 1 dropped conditional -> original kept.
+    assert result.improvements[0].recommendation == (
+        "Add Docker only if you have used it."
+    )
+    # Item 2 valid rewrite applied.
+    assert result.improvements[1].recommendation == (
+        "Include concrete metrics in each project bullet."
+    )
+    # Item 3 omitted -> original kept.
+    assert result.improvements[2].recommendation == (
+        "Describe measurable results from your role."
+    )
+
+
+def test_consolidated_mode_makes_zero_calls_on_empty_report():
+    provider = _CapturingProvider()
+    engine = BatchRewriteEngine(provider, consolidate_categories=True)
+
+    result = engine.rewrite_report(ImprovementReport(improvements=[]))
+
+    assert result.improvements == []
+    assert provider.received == []

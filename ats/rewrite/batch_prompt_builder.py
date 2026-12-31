@@ -11,6 +11,11 @@ def build_batch_rewrite_prompt(
     items = [
         {
             "id": item.id,
+            **(
+                {"category": item.category}
+                if item.category is not None
+                else {}
+            ),
             "title": item.title,
             "issue": item.issue,
             "recommendation": item.recommendation,

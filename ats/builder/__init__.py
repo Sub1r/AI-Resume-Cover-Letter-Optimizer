@@ -79,6 +79,10 @@ from .session import (
     set_current_field,
     start_session,
 )
+from .storage import (
+    deserialize_session,
+    serialize_session,
+)
 
 __all__ = [
     "BOOL",
@@ -116,6 +120,8 @@ __all__ = [
     "render_resume_pdf",
     "render_resume_sections",
     "render_resume_text",
+    "deserialize_session",
+    "serialize_session",
     "set_current_field",
     "start_session",
     "submit_answer",

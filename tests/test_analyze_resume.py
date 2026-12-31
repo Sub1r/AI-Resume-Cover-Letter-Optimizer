@@ -131,7 +131,7 @@ def test_analyze_resume_includes_formatting_score():
 
     assert 0 <= result.section_scores["formatting"] <= 5
 
-def test_certification_contributes_to_skill_matching():
+def test_certification_does_not_contribute_to_skill_matching():
 
     resume = """
     Skills
@@ -153,4 +153,49 @@ def test_certification_contributes_to_skill_matching():
         job_description,
     )
 
-    assert "aws" in result.matched_skills
+    assert "python" in result.matched_skills
+    assert "aws" not in result.resume.skills
+    assert "aws" not in result.matched_skills
+    assert "aws" in result.missing_skills
+    assert [c.name for c in result.resume.certifications] == [
+        "AWS Cloud Practitioner"
+    ]
+
+
+def test_education_full_credit_when_jd_omits_education_requirements():
+    resume = """
+    Skills
+    Python
+
+    Education
+    Bachelor of Science in Computer Science
+    State University
+    """
+    job = """
+    Required Skills
+    Python
+    """
+    result = analyze_resume(resume, job)
+    assert result.section_scores["education"] == 5
+
+
+def test_single_relevant_certification_scores_three_on_multi_skill_jd():
+    resume = """
+    Skills
+    Python
+
+    Certifications
+    AWS Cloud Practitioner
+    """
+    job = """
+    Required Skills
+    AWS
+    Python
+    Docker
+    Kubernetes
+    Django
+    Redis
+    """
+    result = analyze_resume(resume, job)
+    assert result.section_scores["certifications"] == 3
+    assert "aws" not in result.matched_skills

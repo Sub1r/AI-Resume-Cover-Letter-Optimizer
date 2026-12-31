@@ -48,7 +48,9 @@ def apply_synonyms(text: str) -> str:
 
     for old, new in SYNONYM_MAP.items():
 
-        pattern = rf"\b{re.escape(old)}\b"
+        # Avoid rewriting dotted framework suffixes such as "node.js" or
+        # "next.js" when matching short aliases like "js" / "ts".
+        pattern = rf"(?<![\w.]){re.escape(old)}\b"
 
         text = re.sub(pattern, new, text)
 

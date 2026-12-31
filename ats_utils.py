@@ -3,13 +3,9 @@ from ats.models import (
     SkillMatch,
 )
 
-from ats.normalization import normalize_text
-
 from ats.resume_parser import parse_resume
 
 from ats.job_parser import parse_job_description
-
-from ats.projects import extract_projects
 
 from ats.project_scoring import score_projects
 
@@ -92,17 +88,9 @@ def analyze_resume(resume_text: str, job_description: str):
 
     job = parse_job_description(job_description)
 
-    projects = extract_projects(resume_text)
-
     education = extract_education(resume_text)
 
     certifications = extract_certifications(resume_text)
-
-    for certification in certifications:
-        normalized = normalize_text(certification.name)
-        resume.skills.add(normalized)
-
-    resume.projects = projects
 
     resume.education = education
 
@@ -158,13 +146,13 @@ def analyze_resume(resume_text: str, job_description: str):
         "experience": experience_score,
 
         "projects": score_projects(
-            projects,
+            resume.projects,
             job.required_skills,
         ),
 
         "education": score_education(
             education,
-            job.required_skills,
+            job.required_education,
         ),
 
         "certifications": score_certifications(

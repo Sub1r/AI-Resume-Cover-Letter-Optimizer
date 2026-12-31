@@ -57,3 +57,31 @@ def test_empty_education():
     )
 
     assert score == 0
+
+
+def test_education_no_required_terms_awards_full_credit_when_present():
+    education = [
+        Education(
+            degree="Bachelor of Science",
+            institution="State University",
+            field="Computer Science",
+        )
+    ]
+
+    assert score_education(education, set()) == 5
+    assert score_education(education, None) == 5
+    assert score_education([], set()) == 0
+
+
+def test_education_matching_is_boundary_safe():
+    education = [
+        Education(
+            degree="Diploma in Database Engineering",
+            institution="Tech Institute",
+            field="Database Systems",
+        )
+    ]
+
+    # "ba" must not match inside "database".
+    assert score_education(education, {"ba"}) == 0
+    assert score_education(education, {"diploma"}) == 5

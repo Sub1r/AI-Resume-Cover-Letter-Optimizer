@@ -103,7 +103,8 @@ class FakeStreamlit:
 
     def columns(self, spec, **kwargs):
         self._record("columns", spec)
-        return [_NullContext() for _ in range(spec)]
+        count = spec if isinstance(spec, int) else len(spec)
+        return [_NullContext() for _ in range(count)]
 
     def container(self, **kwargs):
         self._record("container")
@@ -672,7 +673,7 @@ def test_hidden_section_findings_are_not_reported(
     finding, because the user never sees that text.
     """
     sections = {
-        "ATS Score Explanation": "Your ATS score is 68/100.",
+        "ATS Score Explanation": "Your ATS score is 74/100.",
         "Strong Matches": "You built REST APIs with FastAPI.",
         "Missing Skills or Keywords": "",
         HIDDEN_KEY: (
@@ -823,14 +824,35 @@ def test_dashboard_and_report_builder_cannot_receive_raw_ai_response():
     assert "raw_response" not in dashboard_params
 
 
-def test_report_builder_takes_only_sections_and_validation_inputs():
+def test_report_builder_signature_uses_optional_keyword_only_summary_args():
     report_params = inspect.signature(build_report_content).parameters
 
     assert list(report_params) == [
         "sections",
         "validation_result",
         "validation_error",
+        "ats_score",
+        "section_scores",
+        "matched_keywords",
+        "missing_keywords",
+        "improvement_report",
+        "include_ai_sections",
     ]
+
+    for name in (
+        "ats_score",
+        "section_scores",
+        "matched_keywords",
+        "missing_keywords",
+        "improvement_report",
+    ):
+        param = report_params[name]
+        assert param.kind is inspect.Parameter.KEYWORD_ONLY
+        assert param.default is None
+
+    include_ai = report_params["include_ai_sections"]
+    assert include_ai.kind is inspect.Parameter.KEYWORD_ONLY
+    assert include_ai.default is True
 
 
 def test_build_report_content_handles_missing_keys():
@@ -858,4 +880,217 @@ def test_build_report_content_without_validation_is_plain_sections(real_sections
     content = build_report_content(real_sections)
 
     assert AI_ACCURACY_WARNING_TITLE not in content
+    assert "ATS Match Score:" not in content
+    assert "Matched Skills\n" not in content
+    assert "Missing Skills\n" not in content
+    assert "Resume Improvement Plan\n" not in content
     assert "Strong Matches" in content
+
+
+def test_build_report_content_includes_score_skills_and_improvement_plan(real_sections):
+    from ats.improvement.improvement_models import Improvement
+
+    section_scores = {
+        "skills": 29,
+        "experience": 20,
+        "projects": 2,
+        "soft_skills": 8,
+        "education": 0,
+        "certifications": 1,
+        "formatting": 5,
+    }
+    improvement_report = ImprovementReport(
+        improvements=[
+            Improvement(
+                category="Projects",
+                priority="Medium",
+                title="Quantify project impact",
+                issue="Projects lack measurable outcomes.",
+                recommendation="Add metrics to project bullet points.",
+            ),
+            Improvement(
+                category="Skills",
+                priority="High",
+                title="Add missing core skills",
+                issue="Missing Django and CI/CD keywords.",
+                recommendation="Include Django and CI/CD where genuinely used.",
+            ),
+        ]
+    )
+
+    content = build_report_content(
+        real_sections,
+        ats_score=65,
+        section_scores=section_scores,
+        matched_keywords=["docker", "fastapi", "python"],
+        missing_keywords=["aws", "django"],
+        improvement_report=improvement_report,
+    )
+
+    score_pos = content.index("ATS Match Score: 65/100")
+    matched_pos = content.index("Matched Skills")
+    missing_pos = content.index("Missing Skills")
+    plan_pos = content.index("Resume Improvement Plan")
+    skills_cat_pos = content.index("\nSkills\n", plan_pos)
+    projects_cat_pos = content.index("\nProjects\n", plan_pos)
+    analysis_pos = content.index("Overall Match Summary")
+
+    assert score_pos < matched_pos < missing_pos < plan_pos < analysis_pos
+    assert skills_cat_pos < projects_cat_pos
+
+    assert "- Technical Skills: 29/45" in content
+    assert "- Experience: 20/20" in content
+    assert "- Projects: 2/10" in content
+    assert "- Soft Skills: 8/10" in content
+    assert "- Education: 0/5" in content
+    assert "- Certifications: 1/5" in content
+    assert "- Formatting: 5/5" in content
+
+    assert "docker, fastapi, python" in content
+    assert "aws, django" in content
+
+    assert "- [High] Add missing core skills" in content
+    assert "  Issue: Missing Django and CI/CD keywords." in content
+    assert "  Recommendation: Include Django and CI/CD where genuinely used." in content
+    assert "- [Medium] Quantify project impact" in content
+    assert "  Issue: Projects lack measurable outcomes." in content
+    assert "  Recommendation: Add metrics to project bullet points." in content
+
+
+def test_build_report_content_handles_empty_skills_and_empty_improvement_plan():
+    content = build_report_content(
+        {},
+        matched_keywords=[],
+        missing_keywords=[],
+        improvement_report=ImprovementReport(),
+    )
+
+    assert "Matched Skills\nNone" in content
+    assert "Missing Skills\nNone" in content
+    assert "No resume improvement recommendations were generated for this analysis." in content
+
+
+def test_dashboard_forwards_ats_summary_to_pdf_report(
+    fake_st, pdf_capture, clean_sections, ats_result
+):
+    from ats.improvement.improvement_models import Improvement
+
+    report = ImprovementReport(
+        improvements=[
+            Improvement(
+                category="Skills",
+                priority="High",
+                title="Highlight SQL",
+                issue="SQL is missing.",
+                recommendation="Mention SQL where applicable.",
+            )
+        ]
+    )
+
+    display_analysis_dashboard(
+        ats_result.ats_score,
+        ats_result.matched_skills,
+        ats_result.missing_skills,
+        clean_sections,
+        report,
+        category_matches=ats_result.category_matches,
+        section_scores=ats_result.section_scores,
+    )
+
+    content = pdf_capture["content"]
+    assert f"ATS Match Score: {ats_result.ats_score}/100" in content
+    assert "- Technical Skills:" in content
+    assert "Matched Skills" in content
+    assert "Missing Skills" in content
+    assert "Resume Improvement Plan" in content
+    assert "- [High] Highlight SQL" in content
+
+
+def test_generate_pdf_report_renders_combined_content_to_valid_pdf(real_sections):
+    from ats.improvement.improvement_models import Improvement
+    from report_generator import generate_pdf_report
+
+    content = build_report_content(
+        real_sections,
+        ats_score=65,
+        section_scores={"skills": 29, "experience": 20, "formatting": 5},
+        matched_keywords=["python", "fastapi"],
+        missing_keywords=["aws", "django"],
+        improvement_report=ImprovementReport(
+            improvements=[
+                Improvement(
+                    category="Skills",
+                    priority="High",
+                    title="Add missing skills",
+                    issue="Missing core keywords.",
+                    recommendation="Include verified experience.",
+                )
+            ]
+        ),
+    )
+
+    pdf_bytes = generate_pdf_report(
+        title="AI Resume & Cover Letter Optimizer",
+        content=content,
+    )
+
+    assert isinstance(pdf_bytes, bytes)
+    assert pdf_bytes.startswith(b"%PDF")
+    assert len(pdf_bytes) > 500
+
+
+def test_build_report_content_fast_mode_omits_ai_sections():
+    from ats.improvement.improvement_models import Improvement
+    from report_generator import generate_pdf_report
+
+    content = build_report_content(
+        {},
+        ats_score=74,
+        section_scores={"skills": 29, "experience": 20, "education": 5},
+        matched_keywords=["python"],
+        missing_keywords=["django"],
+        improvement_report=ImprovementReport(
+            improvements=[
+                Improvement(
+                    category="Skills",
+                    priority="High",
+                    title="Missing Django",
+                    issue="Django missing.",
+                    recommendation="Add Django if applicable.",
+                )
+            ]
+        ),
+        include_ai_sections=False,
+    )
+
+    assert "ATS Match Score: 74/100" in content
+    assert "Matched Skills" in content
+    assert "Missing Skills" in content
+    assert "Resume Improvement Plan" in content
+    assert EMPTY_SECTION_PLACEHOLDER not in content
+    for title, _key, _icon, _expanded in ui_components.ANALYSIS_SECTIONS:
+        assert title not in content
+
+    pdf_bytes = generate_pdf_report("Fast Mode Report", content)
+    assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_dashboard_fast_ats_only_skips_empty_ai_expanders(
+    fake_st, pdf_capture, ats_result
+):
+    display_analysis_dashboard(
+        ats_result.ats_score,
+        ats_result.matched_skills,
+        ats_result.missing_skills,
+        {},
+        ImprovementReport(),
+        category_matches=ats_result.category_matches,
+        section_scores=ats_result.section_scores,
+        fast_ats_only=True,
+    )
+
+    for title, _key, _icon, _expanded in ui_components.ANALYSIS_SECTIONS:
+        assert title not in " ".join(fake_st.expander_titles)
+    assert any("Fast ATS-only mode" in str(msg) for msg in fake_st.info_calls)
+    assert EMPTY_SECTION_PLACEHOLDER not in pdf_capture["content"]
+    assert f"ATS Match Score: {ats_result.ats_score}/100" in pdf_capture["content"]

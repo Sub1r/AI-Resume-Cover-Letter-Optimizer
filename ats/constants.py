@@ -19,6 +19,9 @@ SYNONYM_MAP = {
     "typescript": "typescript",
     "ts": "typescript",
 
+    # Frameworks
+    "expressjs": "express.js",
+
     # AI
     "large language models": "llm",
 

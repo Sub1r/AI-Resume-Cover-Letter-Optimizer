@@ -445,7 +445,11 @@ def test_the_whole_interview_completes_with_no_provider():
 
     assert session(app).complete is True
     assert app.text[1].value == "COMPLETE=True"
-    assert len(downloads(app)) == 2
+    resume_downloads = [
+        d for d in downloads(app) if d.label.startswith("Download resume")
+    ]
+    assert len(resume_downloads) == 2
+    assert any(d.label == "Download draft (.json)" for d in downloads(app))
 
 
 def test_an_interviewer_with_no_generator_never_raises():
@@ -768,7 +772,9 @@ def test_an_incomplete_profile_reports_what_is_missing():
     assert session(app).profile.experiences == []
     assert any("no more questions" in w for w in warnings(app))
     assert "experiences" in shown(app)
-    assert not downloads(app)
+    assert not [
+        d for d in downloads(app) if d.label.startswith("Download resume")
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -779,7 +785,11 @@ def test_a_complete_profile_shows_the_resume():
     app = complete_interview(boot())
 
     assert session(app).complete is True
-    assert len(downloads(app)) == 2
+    resume_downloads = [
+        d for d in downloads(app) if d.label.startswith("Download resume")
+    ]
+    assert len(resume_downloads) == 2
+    assert any(d.label == "Download draft (.json)" for d in downloads(app))
 
 
 def test_the_pdf_download_is_offered():
@@ -790,7 +800,8 @@ def test_the_pdf_download_is_offered():
     readable from here.
     """
     app = complete_interview(boot())
-    pdf, html = downloads(app)
+    pdf = next(d for d in downloads(app) if d.label == "Download resume (PDF)")
+    html = next(d for d in downloads(app) if d.label == "Download resume (HTML)")
 
     assert pdf.label == "Download resume (PDF)"
     assert pdf.url.endswith(".pdf")
@@ -910,3 +921,54 @@ def test_the_ui_asks_in_the_order_the_question_script_specifies():
 ])
 def test_the_helper_that_owns_each_behaviour_exists(name):
     assert callable(getattr(ui_builder, name))
+
+
+# ---------------------------------------------------------------------------
+# Edit answered fields and remove repeatable entries
+# ---------------------------------------------------------------------------
+
+def test_reopen_answered_top_level_field_and_overwrite_value():
+    app = step(boot(), answer="Ada Lovelace")
+    app = step(app, answer="ada@example.test")
+
+    assert field(app) == "contact.phone"
+    assert session(app).profile.contact.full_name == "Ada Lovelace"
+
+    edit_select = next(
+        sb for sb in app.selectbox if sb.key == "builder_edit_field_select"
+    )
+    edit_select.set_value("contact.full_name").run()
+
+    reanswer_btn = next(
+        b for b in app.button if b.key == "builder_reanswer_field"
+    )
+    reanswer_btn.click().run()
+
+    assert field(app) == "contact.full_name"
+    app = step(app, answer="Grace Hopper")
+
+    assert session(app).profile.contact.full_name == "Grace Hopper"
+    # Returns to the next unanswered question (contact.phone).
+    assert field(app) == "contact.phone"
+
+
+def test_remove_repeatable_entry_updates_profile_and_completion():
+    app = goto(boot(), "has_experience")
+    app = step(app, answer="Yes")
+    app = goto(app, "experiences.bullets")
+    app = step(app, answer="Cut latency 40%")
+    app = goto(app, "education.institution")
+
+    assert len(session(app).profile.experiences) == 1
+
+    remove_btn = next(
+        b for b in app.button if b.key == "builder_remove::experiences::0"
+    )
+    remove_btn.click().run()
+
+    assert session(app).profile.experiences == []
+    assert session(app).complete is False
+    assert not app.exception
+    # Next turn continues cleanly without error.
+    app = step(app, answer="State University")
+    assert session(app).profile.education[0].institution == "State University"

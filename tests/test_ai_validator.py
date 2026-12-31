@@ -170,7 +170,7 @@ def test_correct_deterministic_score_is_not_flagged(clean_sections, ats_result, 
 
 
 def test_score_mismatch_uses_ats_result_as_source_of_truth(ats_result, resume_text):
-    sections = {SECTION_ATS_SCORE: "Your ATS score is 68/100."}
+    sections = {SECTION_ATS_SCORE: "Your ATS score is 74/100."}
 
     result = validate_ai_sections(sections, ats_result, resume_text)
     assert result.is_valid is True
@@ -182,7 +182,7 @@ def test_score_mismatch_uses_ats_result_as_source_of_truth(ats_result, resume_te
 
 
 def test_plain_factual_score_statement_is_not_speculation(ats_result, resume_text):
-    sections = {SECTION_ATS_SCORE: "The ATS score is 68/100."}
+    sections = {SECTION_ATS_SCORE: "The ATS score is 74/100."}
 
     result = validate_ai_sections(sections, ats_result, resume_text)
 
@@ -227,7 +227,7 @@ def test_additional_contribution_claims_are_flagged(claim, ats_result, resume_te
 @pytest.mark.parametrize(
     "statement",
     [
-        "The ATS score is 68/100.",
+        "The ATS score is 74/100.",
         "Your score reflects matched keywords against the job description.",
     ],
 )
@@ -322,10 +322,10 @@ def test_hypothetical_numbers_are_not_asserted_scores(
 @pytest.mark.parametrize(
     "statement",
     [
-        "ATS score: 68/100",
-        "The ATS score is 68.",
-        "Your match score of 68 is solid.",
-        "You scored 68 out of 100.",
+        "ATS score: 74/100",
+        "The ATS score is 74.",
+        "Your match score of 74 is solid.",
+        "You scored 74 out of 100.",
     ],
 )
 def test_explicit_correct_scores_are_accepted(
@@ -425,16 +425,12 @@ def test_hypothetical_qualifier_also_applies_to_slash_hundred(ats_result, resume
 
 def test_certification_does_not_support_a_deployment_claim(ats_result, resume_text):
     """
-    The resume lists an 'AWS Cloud Practitioner' certification, so 'aws'
-    IS present in resume.skills.  A cloud deployment claim must still be
-    reported.
-
-    VERSION 2 reports the same sentence a second time under
-    unsupported_technology_action, because the certification also fails
-    to support the *action*.  The two rules are independent, so both
-    reasons are expected here.
+    The resume lists an 'AWS Cloud Practitioner' certification, which is
+    not injected into resume.skills and does not establish hands-on cloud
+    experience.  A cloud deployment claim must still be reported under
+    both unverified_technology and unsupported_technology_action.
     """
-    assert "aws" in ats_result.resume.skills
+    assert "aws" not in ats_result.resume.skills
 
     sections = {
         SECTION_COVER_LETTER: "I deployed applications to AWS for this role."
@@ -1189,7 +1185,8 @@ def test_guidance_listing_many_skills_produces_no_duplicate_findings(
     "claim,expected_count",
     [
         ("I have experience with Django.", 1),
-        ("I used CI/CD pipelines with GitHub Actions.", 1),
+        # Both "ci/cd" and "github actions" are in SKILL_TO_CATEGORY now.
+        ("I used CI/CD pipelines with GitHub Actions.", 2),
         ("I developed applications using Django.", 1),
         # Two unsupported technologies in one assertion are still two
         # findings; only guidance is deduplicated.
@@ -1264,6 +1261,70 @@ def test_assertion_and_guidance_in_one_sentence_report_only_the_assertion(
     assert "AWS" in technology[0].evidence
     assert "Kubernetes" not in technology[0].evidence
     assert "Django" not in technology[0].evidence
+
+
+def test_experiential_verb_after_guidance_marker_does_not_trigger_claim(
+    ats_result, resume_text
+):
+    """
+    Regression: _check_technology_claims() must search experiential claim
+    verbs inside the pre-marker assertion slice, not the full normalized
+    sentence.  Otherwise an action verb after a guidance marker falsely
+    triggers on a missing technology mentioned earlier.
+    """
+    guidance_sections = {
+        SECTION_ATS_SCORE: (
+            "Kubernetes is listed as a gap; consider mentioning it only if "
+            "you have deployed Kubernetes clusters."
+        )
+    }
+
+    result = validate_ai_sections(guidance_sections, ats_result, resume_text)
+    assert result.findings == ()
+
+    claim_sections = {
+        SECTION_COVER_LETTER: "I deployed Kubernetes clusters in production."
+    }
+
+    claim_result = validate_ai_sections(claim_sections, ats_result, resume_text)
+    assert REASON_UNVERIFIED_TECHNOLOGY in _reasons(claim_result)
+
+
+def test_postgresql_does_not_support_sql_claim(ats_result):
+    resume = "Skills\nPostgreSQL\n"
+    sections = {SECTION_COVER_LETTER: "I have experience with SQL."}
+
+    result = validate_ai_sections(sections, ats_result, resume)
+
+    assert REASON_UNVERIFIED_TECHNOLOGY in _reasons(result)
+
+
+def test_javascript_does_not_support_java_claim(ats_result):
+    resume = "Skills\nJavaScript\n"
+    sections = {SECTION_COVER_LETTER: "I have experience with Java."}
+
+    result = validate_ai_sections(sections, ats_result, resume)
+
+    assert REASON_UNVERIFIED_TECHNOLOGY in _reasons(result)
+
+
+@pytest.mark.parametrize("technology", ["C++", "CI/CD"])
+def test_non_word_ending_technologies_match_with_boundaries(
+    technology, ats_result
+):
+    unsupported = validate_ai_sections(
+        {SECTION_COVER_LETTER: f"I built production services with {technology}."},
+        ats_result,
+        "Skills\nPython\n",
+    )
+    assert REASON_UNVERIFIED_TECHNOLOGY in _reasons(unsupported)
+
+    supported = validate_ai_sections(
+        {SECTION_COVER_LETTER: f"I built production services with {technology}."},
+        ats_result,
+        f"Skills\n{technology}\n",
+    )
+    assert REASON_UNVERIFIED_TECHNOLOGY not in _reasons(supported)
 
 
 def test_rule_3_does_not_mutate_sections(ats_result, resume_text):

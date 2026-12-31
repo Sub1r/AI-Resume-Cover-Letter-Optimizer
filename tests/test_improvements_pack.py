@@ -410,13 +410,14 @@ def test_analyzer_persistence_and_stale_input_guard(monkeypatch):
     assert "last_analysis_result" in app.session_state
     assert any("ATS Keyword Match Score" in m.label for m in app.metric)
     downloads = app.get("download_button")
-    assert len(downloads) == 2
+    # PDF analysis report + Cover Letter PDF, DOCX, TXT.
+    assert len(downloads) == 4
     assert any("stub-analyzer-model" in c.value for c in app.caption)
 
     # Rerunning without changing inputs preserves dashboard and exports
     app.run()
     assert any("ATS Keyword Match Score" in m.label for m in app.metric)
-    assert len(app.get("download_button")) == 2
+    assert len(app.get("download_button")) == 4
 
     # Editing job description hides stale analysis instead of mislabeling it
     jd_ta = [t for t in app.text_area if t.key == "analyzer_job_description"][0]
@@ -514,4 +515,4 @@ def test_full_end_to_end_landing_builder_optimizer_workflow(monkeypatch):
     analyze_btn.click().run()
 
     assert any("ATS Keyword Match Score" in m.label for m in app.metric)
-    assert len(app.get("download_button")) == 2
+    assert len(app.get("download_button")) == 4

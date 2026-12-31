@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.pytest_cache/
 
 # Virtual Environment
 venv/
@@ -10,12 +11,14 @@ venv/
 
 # Environment Variables
 .env
+.env.*
+!.env.example
 
-# VS Code
+# IDE / OS
 .vscode/
-
-# macOS
 .DS_Store
 
-# Generated test artifacts
-test_report.pdf
+# Generated scratch & report artifacts (repo root only)
+project_snapshot.txt
+/test_report.pdf
+/*.pdf

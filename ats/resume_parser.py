@@ -19,7 +19,19 @@ from ats.parser_helpers import (
     extract_skill_categories,
 )
 
-from ats.skill_categorizer import categorize_skills
+from ats.skill_categorizer import categorize_skills, extract_known_skills
+
+
+_CONTACT_LINE_PATTERN = re.compile(
+    r"(?i)(?:\S+@\S+\.\S+|https?://|www\."
+    r"|\b(?:github|linkedin|gitlab|bitbucket|twitter)\.com\b"
+    r"|\.(?:com|org|io|dev|edu|gov)\b)"
+)
+
+
+def _is_contact_header_line(line: str) -> bool:
+    """Return True when a pre-section line looks like contact info or a URL."""
+    return _CONTACT_LINE_PATTERN.search(line) is not None
 
 # ============================================================
 # EXTRACTION
@@ -111,6 +123,24 @@ def parse_resume(resume_text: str) -> Resume:
                 categorized = categorize_skills(items)
 
                 for category, skills in categorized.items():
+                    resume.skill_categories.setdefault(
+                        category,
+                        set(),
+                    ).update(skills)
+
+        # Scan non-certification sections (skills, experience, projects,
+        # and summary/raw lines before headers except contact/URL lines)
+        # for known technical skills.  Certifications are strictly excluded
+        # so credentials never leak into resume.skills.
+        if current_section in {"skills", "experience", "projects"} or (
+            current_section is None and not _is_contact_header_line(line)
+        ):
+            known_skills = extract_known_skills(line)
+
+            if known_skills:
+                resume.skills.update(known_skills)
+
+                for category, skills in categorize_skills(known_skills).items():
                     resume.skill_categories.setdefault(
                         category,
                         set(),

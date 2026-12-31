@@ -80,14 +80,30 @@ GET_STARTED_CTA = "Get started"
 # Navigation is presentation only.  Sign in, pricing and the other pages
 # are not part of this release, so they are drawn as labels rather than
 # as buttons that would promise somewhere to go.
-NAV_LINKS = ("Home", "How it works", "Features", "Examples", "Pricing")
-
-SIGN_IN_LABEL = "Sign in"
+NAV_LINKS = ("Home", "Resume Builder", "ATS Optimizer", "Privacy-First")
 
 VALUE_PROPOSITIONS = (
     ("Simple conversation", "No writing experience needed"),
     ("Professional results", "Clean, modern, ATS-friendly"),
     ("Tailored to your goals", "Built with the power of AI"),
+)
+
+HOW_IT_WORKS_STEPS = (
+    (
+        "1",
+        "Build or Upload",
+        "Create a resume by conversation or upload an existing PDF, DOCX, or TXT.",
+    ),
+    (
+        "2",
+        "Deterministic ATS Audit",
+        "Score skills, experience, projects, education, certs, and formatting transparently.",
+    ),
+    (
+        "3",
+        "Grounded AI & Export",
+        "Get factual, non-fabricated insights, tailored cover letters, and PDF/DOCX exports.",
+    ),
 )
 
 
@@ -209,14 +225,6 @@ div[class~="st-key-resumeai-nav"] [data-testid="stHorizontalBlock"] {
 .resumeai-nav-links b {
     color: var(--resumeai-ink);
     font-weight: 600;
-}
-
-.resumeai-nav-signin {
-    font-size: 0.88rem;
-    font-weight: 600;
-    color: var(--resumeai-ink);
-    text-align: right;
-    white-space: nowrap;
 }
 
 /* -- hero ---------------------------------------------------------------- */
@@ -565,8 +573,66 @@ div[class~="st-key-resumeai-values"] {
     margin-top: 0.25rem;
 }
 
+/* -- how it works -------------------------------------------------------- */
+
+div[class~="st-key-resumeai-steps"] {
+    margin-top: 1.4rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--resumeai-line);
+}
+
+.resumeai-steps-heading {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--resumeai-blue);
+    margin-bottom: 0.85rem;
+}
+
+.resumeai-steps-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.resumeai-step-card {
+    background: var(--resumeai-surface);
+    border: 1px solid var(--resumeai-line);
+    border-radius: 16px;
+    padding: 0.95rem 1.05rem;
+}
+
+.resumeai-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    background: rgba(37, 99, 235, 0.1);
+    color: var(--resumeai-blue-dark);
+    font-size: 0.78rem;
+    font-weight: 800;
+}
+
+.resumeai-step-title {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--resumeai-ink);
+    margin-top: 0.55rem;
+}
+
+.resumeai-step-text {
+    font-size: 0.84rem;
+    line-height: 1.5;
+    color: var(--resumeai-muted);
+    margin-top: 0.2rem;
+}
+
 @media (max-width: 900px) {
     .resumeai-value-grid { grid-template-columns: 1fr; }
+    .resumeai-steps-grid { grid-template-columns: 1fr; }
     .resumeai-headline { font-size: 2.2rem; }
     div[class~="st-key-resumeai-cta-primary"] button,
     div[class~="st-key-resumeai-cta-secondary"] button { min-width: 0; }
@@ -607,19 +673,18 @@ def render_home(on_build, on_optimize) -> None:
     _draw_nav(on_build)
     _draw_hero(on_build, on_optimize)
     _draw_value_propositions()
+    _draw_how_it_works()
 
 
 def _draw_nav(on_build) -> None:
     """
     The navigation bar.
 
-    The links and "Sign in" are labels, not buttons.  None of those pages
-    exist yet, and a button that goes nowhere would be a promise the
-    product cannot keep; "Get started" is the one item that does lead
-    somewhere, so it is the one real button.
+    The highlights are presentation labels, not buttons; "Get started" is
+    the one real action in the bar and opens the builder.
     """
     with st.container(key="resumeai-nav"):
-        brand, links, sign_in, start = st.columns([1.1, 3.1, 0.7, 0.9])
+        brand, links, start = st.columns([1.1, 3.8, 0.9])
 
         with brand:
             st.markdown(
@@ -636,13 +701,6 @@ def _draw_nav(on_build) -> None:
             )
             st.markdown(
                 f'<div class="resumeai-home resumeai-nav-links">{items}</div>',
-                unsafe_allow_html=True,
-            )
-
-        with sign_in:
-            st.markdown(
-                '<div class="resumeai-home resumeai-nav-signin">'
-                f"{SIGN_IN_LABEL}</div>",
                 unsafe_allow_html=True,
             )
 
@@ -712,6 +770,12 @@ def _draw_value_propositions() -> None:
         st.markdown(_value_grid(), unsafe_allow_html=True)
 
 
+def _draw_how_it_works() -> None:
+    """Compact 3-step overview strip below the value propositions."""
+    with st.container(key="resumeai-steps"):
+        st.markdown(_steps_strip(), unsafe_allow_html=True)
+
+
 # ---------------------------------------------------------------------------
 # Markup
 # ---------------------------------------------------------------------------
@@ -771,6 +835,24 @@ def _value_grid() -> str:
     )
 
     return _flat(f'<div class="resumeai-home resumeai-value-grid">{cards}</div>')
+
+
+def _steps_strip() -> str:
+    cards = "".join(
+        f'<div class="resumeai-step-card">'
+        f'<span class="resumeai-step-num">{num}</span>'
+        f'<div class="resumeai-step-title">{title}</div>'
+        f'<div class="resumeai-step-text">{text}</div>'
+        f"</div>"
+        for num, title, text in HOW_IT_WORKS_STEPS
+    )
+
+    return _flat(
+        f'<div class="resumeai-home">'
+        f'<div class="resumeai-steps-heading">How it works</div>'
+        f'<div class="resumeai-steps-grid">{cards}</div>'
+        f"</div>"
+    )
 
 
 def _hero_visual() -> str:

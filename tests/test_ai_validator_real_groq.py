@@ -145,9 +145,11 @@ def test_real_capture_is_flagged(real_result):
 
 def test_real_capture_detected_reasons(real_result):
     """
-    Pinned detection set.  Speculation and invented metrics are caught;
-    the invented score is NOT present, because the model correctly
-    reported 68/100.
+    Pinned detection set.  Speculation and invented metrics are caught.
+    The archived capture reports 68/100 from before Milestone 1 removed
+    certifications from resume.skills and Milestone 2 fixed education
+    and certification scoring; against the deterministic score of 74/100,
+    ats_score_mismatch is expected.
 
     unverified_technology is absent: the only sentences in this capture
     that would trip rule 3 are the conditional, quoted guidance, which
@@ -155,15 +157,20 @@ def test_real_capture_detected_reasons(real_result):
     pinned separately below.
     """
     assert set(_reasons(real_result)) == {
+        REASON_SCORE_MISMATCH,
         REASON_SCORE_CONTRIBUTION,
         REASON_UNVERIFIED_METRIC,
         REASON_UNSUPPORTED_TECHNOLOGY_ACTION,
     }
 
 
-def test_real_capture_correct_score_is_not_flagged(real_result):
-    """The model reported 68/100, which matches the deterministic score."""
-    assert REASON_SCORE_MISMATCH not in _reasons(real_result)
+def test_real_capture_stale_score_is_flagged(real_result):
+    """
+    The archived capture reports 68/100, whereas the deterministic score
+    is now 74/100 (certifications removed from resume.skills; education
+    and certification scoring fixed).
+    """
+    assert REASON_SCORE_MISMATCH in _reasons(real_result)
 
 
 def test_real_capture_detects_speculative_score_contribution(real_result):
